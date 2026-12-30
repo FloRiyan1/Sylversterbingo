@@ -21,11 +21,11 @@
       canEditWords: false
     },
     mobileTab: 'board',
-    inspectedPlayer: null,
-    previewCell: null
+    inspectedPlayer: null
   };
 
   let eventSource = null;
+  let activePeek = null;
 
   // Safe localStorage helpers (never crash in strict private-browsing modes)
   function storageGet(key) {
@@ -166,12 +166,11 @@
     confirmAdminPassword: document.getElementById('confirm-admin-password'),
     confirmOk: document.getElementById('confirm-dialog-ok'),
 
-    previewDialog: document.getElementById('preview-dialog'),
-    previewDialogTitle: document.getElementById('preview-dialog-title'),
-    previewDialogSubtitle: document.getElementById('preview-dialog-subtitle'),
-    previewStatusBadge: document.getElementById('preview-status-badge'),
-    previewText: document.getElementById('preview-text'),
-    btnPreviewToggle: document.getElementById('btn-preview-toggle')
+    tilePeekLayer: document.getElementById('tile-peek-layer'),
+    tilePeekCard: document.getElementById('tile-peek-card'),
+    tilePeekStamp: document.getElementById('tile-peek-stamp'),
+    tilePeekText: document.getElementById('tile-peek-text'),
+    tilePeekStatus: document.getElementById('tile-peek-status')
   };
 
   // Fallback for light-dismiss on browsers lacking HTMLDialogElement.closedBy
@@ -282,49 +281,142 @@
     el.btnToggleFireworks.title = running ? 'Feuerwerk pausieren' : 'Feuerwerk starten';
   }
 
-  function openPreviewDialog({ index, cell, winning, interactive, ownerName = null }) {
-    if (!el.previewDialog || !cell) return;
-    state.previewCell = { index, cell, winning, interactive };
+  function hideTilePeek() {
+    if (!activePeek) return;
+    const { sourceBtn, startDx, startDy, startScale } = activePeek;
+    activePeek = null;
 
-    el.previewDialogTitle.textContent = 'Begriffs-Vorschau';
-    el.previewDialogSubtitle.textContent = ownerName
-      ? `Karte von ${ownerName} · Feld #${index + 1}`
-      : `Feld #${index + 1}`;
-    el.previewText.textContent = cell.text;
-
-    if (cell.free) {
-      el.previewStatusBadge.className = 'preview-status-badge is-free';
-      el.previewStatusBadge.textContent = '🥂 Freifeld (automatisch abgehakt)';
-    } else if (winning) {
-      el.previewStatusBadge.className = 'preview-status-badge is-winning';
-      el.previewStatusBadge.textContent = '🏆 Abgehakt · Teil eines BINGOs!';
-    } else if (cell.checked) {
-      el.previewStatusBadge.className = 'preview-status-badge is-checked';
-      el.previewStatusBadge.textContent = '✨ Bereits abgehakt';
-    } else {
-      el.previewStatusBadge.className = 'preview-status-badge';
-      el.previewStatusBadge.textContent = '⏳ Noch nicht abgehakt';
+    if (sourceBtn) {
+      sourceBtn.classList.remove('is-peek-source', 'is-pressing');
     }
 
-    if (interactive && !cell.free) {
-      el.btnPreviewToggle.classList.remove('hidden');
-      if (cell.checked) {
-        el.btnPreviewToggle.className = 'btn btn-ghost btn-block';
-        el.btnPreviewToggle.textContent = '↩️ Markierung entfernen';
-      } else {
-        el.btnPreviewToggle.className = 'btn btn-gold btn-block';
-        el.btnPreviewToggle.textContent = '✨ Als abgehakt markieren';
+    el.tilePeekLayer.classList.remove('is-visible');
+    el.tilePeekCard.style.transform = `translate3d(${startDx}px, ${startDy}px, 0) scale(${startScale})`;
+
+    window.setTimeout(() => {
+      if (activePeek) return;
+      if (typeof el.tilePeekLayer.hidePopover === 'function') {
+        try {
+          if (el.tilePeekLayer.matches(':popover-open')) {
+            el.tilePeekLayer.hidePopover();
+          }
+        } catch {
+          // ignore
+        }
       }
-    } else {
-      el.btnPreviewToggle.classList.add('hidden');
-    }
-
-    if (!el.previewDialog.open) {
-      el.previewDialog.showModal();
-    }
+      el.tilePeekLayer.classList.remove('is-open');
+    }, 170);
   }
 
-  function renderBoard(gridEl, cells, gridSize, winningCells, interactive, ownerName = null) {
+  function showTilePeek({ sourceBtn, gridEl, cell, winning, pointerType }) {
+    if (!el.tilePeekLayer || !sourceBtn || !cell) return;
+
+    const tileRect = sourceBtn.getBoundingClientRect();
+    const gridRect = gridEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // Configure card appearance & content to match the pressed tile
+    el.tilePeekCard.className = 'tile-peek-card';
+    if (cell.checked) el.tilePeekCard.classList.add('is-checked');
+    if (cell.free) el.tilePeekCard.classList.add('is-free');
+    if (winning) el.tilePeekCard.classList.add('is-winning');
+
+    el.tilePeekText.textContent = cell.text;
+    el.tilePeekStamp.textContent = winning ? '🏆' : '✨';
+    el.tilePeekStamp.hidden = !cell.checked || cell.free;
+
+    if (cell.free) {
+      el.tilePeekStatus.textContent = '🥂 Freifeld';
+    } else if (winning) {
+      el.tilePeekStatus.textContent = '🏆 Teil eines BINGOs!';
+    } else if (cell.checked) {
+      el.tilePeekStatus.textContent = '✨ Abgehakt';
+    } else {
+      el.tilePeekStatus.textContent = 'Noch offen';
+    }
+
+    // Size the floating zoomed card cleanly (~2.8x tile width, bounded to screen)
+    const targetWidth = Math.round(
+      Math.min(Math.max(tileRect.width * 2.85, 228), Math.min(gridRect.width - 8, vw - 24), 340)
+    );
+    el.tilePeekCard.style.inlineSize = `${targetWidth}px`;
+    el.tilePeekCard.style.minBlockSize = `${Math.round(Math.min(targetWidth * 0.68, 220))}px`;
+
+    // Show layer in Top Layer so it floats cleanly above all tiles & open dialogs
+    if (typeof el.tilePeekLayer.showPopover === 'function') {
+      try {
+        if (!el.tilePeekLayer.matches(':popover-open')) {
+          el.tilePeekLayer.showPopover();
+        }
+      } catch {
+        el.tilePeekLayer.classList.add('is-open');
+      }
+    } else {
+      el.tilePeekLayer.classList.add('is-open');
+    }
+
+    // Measure actual card height after content layout
+    el.tilePeekCard.style.transform = 'none';
+    const cardRect = el.tilePeekCard.getBoundingClientRect();
+    const cardWidth = cardRect.width || targetWidth;
+    const cardHeight = cardRect.height || Math.round(targetWidth * 0.72);
+
+    const margin = 12;
+    const tileCenterX = tileRect.left + tileRect.width / 2;
+    const tileCenterY = tileRect.top + tileRect.height / 2;
+
+    // Horizontally centered on the tile, clamped safely within viewport
+    const targetLeft = Math.round(
+      Math.max(margin, Math.min(tileCenterX - cardWidth / 2, vw - cardWidth - margin))
+    );
+
+    // Vertically: on touch, float above the finger so the thumb doesn't cover the text;
+    // if the tile is near the very top edge, float just below it instead.
+    let targetTop;
+    if (pointerType === 'touch') {
+      const aboveTop = tileRect.top - cardHeight - 14;
+      const belowTop = tileRect.bottom + 14;
+      if (aboveTop >= margin) {
+        targetTop = aboveTop;
+      } else if (belowTop + cardHeight <= vh - margin) {
+        targetTop = belowTop;
+      } else {
+        targetTop = tileCenterY - cardHeight / 2;
+      }
+    } else {
+      targetTop = tileCenterY - cardHeight / 2;
+    }
+    targetTop = Math.round(Math.max(margin, Math.min(targetTop, vh - cardHeight - margin)));
+
+    el.tilePeekCard.style.insetInlineStart = `${targetLeft}px`;
+    el.tilePeekCard.style.insetBlockStart = `${targetTop}px`;
+
+    // FLIP start transform from the exact source tile center & scale
+    const targetCenterX = targetLeft + cardWidth / 2;
+    const targetCenterY = targetTop + cardHeight / 2;
+    const startDx = Math.round(tileCenterX - targetCenterX);
+    const startDy = Math.round(tileCenterY - targetCenterY);
+    const startScale = Number(Math.max(0.25, Math.min(tileRect.width / cardWidth, 0.75)).toFixed(3));
+
+    sourceBtn.classList.add('is-peek-source');
+    activePeek = { sourceBtn, startDx, startDy, startScale };
+
+    // Apply starting transform, force reflow, then animate to full enlarged size
+    el.tilePeekLayer.classList.remove('is-visible');
+    el.tilePeekCard.style.transition = 'none';
+    el.tilePeekCard.style.transform = `translate3d(${startDx}px, ${startDy}px, 0) scale(${startScale})`;
+    void el.tilePeekCard.offsetWidth;
+    el.tilePeekCard.style.transition = '';
+
+    window.requestAnimationFrame(() => {
+      if (!activePeek || activePeek.sourceBtn !== sourceBtn) return;
+      el.tilePeekLayer.classList.add('is-visible');
+      el.tilePeekCard.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    });
+  }
+
+  function renderBoard(gridEl, cells, gridSize, winningCells, interactive) {
     gridEl.style.setProperty('--grid-size', String(gridSize));
     gridEl.dataset.size = String(gridSize);
     gridEl.innerHTML = '';
@@ -359,71 +451,70 @@
 
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
 
-      if (interactive) {
-        let pressTimer = null;
-        let longPressed = false;
-        let startX = 0;
-        let startY = 0;
+      let pressTimer = null;
+      let peekTriggered = false;
+      let startX = 0;
+      let startY = 0;
 
-        const cancelPress = () => {
-          if (pressTimer !== null) {
-            window.clearTimeout(pressTimer);
-            pressTimer = null;
-          }
+      const cancelPendingPress = () => {
+        if (pressTimer !== null) {
+          window.clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+        btn.classList.remove('is-pressing');
+      };
+
+      const finishInteraction = () => {
+        cancelPendingPress();
+        if (activePeek && activePeek.sourceBtn === btn) {
+          hideTilePeek();
+        }
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        peekTriggered = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        btn.classList.add('is-pressing');
+
+        const delayMs = interactive ? 220 : 120;
+        const pType = e.pointerType;
+
+        pressTimer = window.setTimeout(() => {
+          pressTimer = null;
+          peekTriggered = true;
           btn.classList.remove('is-pressing');
-        };
-
-        btn.addEventListener('pointerdown', (e) => {
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          longPressed = false;
-          startX = e.clientX;
-          startY = e.clientY;
-          btn.classList.add('is-pressing');
-          pressTimer = window.setTimeout(() => {
-            pressTimer = null;
-            longPressed = true;
-            btn.classList.remove('is-pressing');
-            if (typeof navigator.vibrate === 'function') {
-              navigator.vibrate(20);
-            }
-            openPreviewDialog({ index: idx, cell, winning: isWinning, interactive: true });
-          }, 420);
-        });
-
-        btn.addEventListener('pointermove', (e) => {
-          if (pressTimer === null) return;
-          if (Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
-            cancelPress();
+          if (typeof navigator.vibrate === 'function') {
+            navigator.vibrate(15);
           }
-        });
+          showTilePeek({ sourceBtn: btn, gridEl, cell, winning: isWinning, pointerType: pType });
+        }, delayMs);
+      });
 
-        btn.addEventListener('pointerup', cancelPress);
-        btn.addEventListener('pointercancel', cancelPress);
-        btn.addEventListener('pointerleave', cancelPress);
+      btn.addEventListener('pointermove', (e) => {
+        if (pressTimer === null) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 14) {
+          cancelPendingPress();
+        }
+      });
 
-        btn.addEventListener('click', (e) => {
-          if (longPressed) {
-            longPressed = false;
-            e.preventDefault();
-            return;
-          }
-          if (!cell.free) {
-            handleToggleCell(idx);
-          } else {
-            openPreviewDialog({ index: idx, cell, winning: isWinning, interactive: true });
-          }
-        });
-      } else {
-        btn.addEventListener('click', () => {
-          openPreviewDialog({
-            index: idx,
-            cell,
-            winning: isWinning,
-            interactive: false,
-            ownerName
-          });
-        });
-      }
+      btn.addEventListener('pointerup', finishInteraction);
+      btn.addEventListener('pointercancel', finishInteraction);
+      btn.addEventListener('pointerleave', () => {
+        if (!peekTriggered) cancelPendingPress();
+      });
+
+      btn.addEventListener('click', (e) => {
+        if (peekTriggered) {
+          peekTriggered = false;
+          e.preventDefault();
+          return;
+        }
+        if (interactive && !cell.free) {
+          handleToggleCell(idx);
+        }
+      });
 
       gridEl.appendChild(btn);
     });
@@ -761,7 +852,7 @@
           ? `🏆 ${p.stats.bingoCount}× BINGO · ${p.stats.checkedCount}/${p.stats.totalCells} Felder`
           : `${p.stats.checkedCount}/${p.stats.totalCells} Felder abgehakt`) + roleNote;
 
-      renderBoard(el.inspectGrid, p.cells, state.gridSize, p.stats.winningCells, false, p.username);
+      renderBoard(el.inspectGrid, p.cells, state.gridSize, p.stats.winningCells, false);
       syncInspectDialogButtons();
       el.inspectDialog.showModal();
     } catch (err) {
@@ -1198,12 +1289,10 @@
       handleSetPlayerEditor(state.inspectedPlayer.id, !state.inspectedPlayer.canEditWords);
     });
 
-    el.btnPreviewToggle.addEventListener('click', () => {
-      if (!state.previewCell || !state.previewCell.interactive || state.previewCell.cell.free) return;
-      const targetIndex = state.previewCell.index;
-      el.previewDialog.close();
-      handleToggleCell(targetIndex);
-    });
+    window.addEventListener('pointerup', hideTilePeek);
+    window.addEventListener('pointercancel', hideTilePeek);
+    window.addEventListener('blur', hideTilePeek);
+    window.addEventListener('scroll', hideTilePeek, { passive: true });
 
     el.btnCelebrate.addEventListener('click', () => {
       if (window.SilvesterFireworks) {

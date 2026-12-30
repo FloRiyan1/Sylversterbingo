@@ -733,10 +733,14 @@ textarea {
 }
 
 .bingo-cell.is-pressing {
-  transform: scale(0.94);
+  transform: scale(0.95);
   border-color: var(--gold-300);
   background: var(--surface-tile-hover);
   box-shadow: 0 0 18px rgba(251, 191, 36, 0.45);
+}
+
+.bingo-cell.is-peek-source {
+  opacity: 0.25;
 }
 
 .bingo-grid[data-size='3'],
@@ -1215,73 +1219,126 @@ dialog::backdrop {
 }
 
 
-/* Cell Word Preview Modal (Long-Press) */
-.preview-dialog {
-  inline-size: min(calc(100% - 1.5rem), 460px);
+/* Hold-to-Peek Enlarged Floating Tile */
+.tile-peek-layer {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 60;
 }
 
-.preview-modal-body {
-  align-items: stretch;
-  gap: 1rem;
+.tile-peek-layer:not(:popover-open):not(.is-open) {
+  display: none;
 }
 
-.preview-status-badge {
-  align-self: flex-start;
-  display: inline-flex;
+.tile-peek-layer:is(:popover-open, .is-open) {
+  display: block;
+}
+
+.tile-peek-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 7, 18, 0.56);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.tile-peek-layer.is-visible .tile-peek-backdrop {
+  opacity: 1;
+}
+
+.tile-peek-card {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.3rem 0.78rem;
-  border-radius: 999px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-}
-
-.preview-status-badge.is-checked {
-  background: rgba(251, 191, 36, 0.18);
-  border-color: rgba(251, 191, 36, 0.55);
-  color: var(--gold-100);
-}
-
-.preview-status-badge.is-winning {
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.38), rgba(217, 119, 6, 0.35));
-  border-color: var(--gold-300);
-  color: #fffbeb;
-}
-
-.preview-status-badge.is-free {
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(251, 113, 133, 0.25));
-  border-color: var(--gold-300);
-  color: var(--gold-100);
-}
-
-.preview-text-box {
-  padding: 1.25rem 1.15rem;
-  border-radius: var(--radius-md);
-  background: rgba(23, 33, 66, 0.78);
-  border: 1px solid var(--border-gold);
+  justify-content: center;
+  gap: 0.7rem;
+  padding: 1.35rem 1.2rem 1.15rem;
+  border-radius: 20px;
+  border: 2px solid var(--gold-300);
+  background: linear-gradient(155deg, rgba(24, 34, 70, 0.98) 0%, rgba(12, 18, 40, 0.98) 100%);
   color: var(--text-primary);
-  font-size: clamp(1.1rem, 4vw, 1.35rem);
-  font-weight: 600;
-  line-height: 1.45;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.75),
+    0 0 34px rgba(251, 191, 36, 0.34);
   text-align: center;
+  opacity: 0;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tile-peek-card {
+    transition:
+      transform 0.18s cubic-bezier(0.2, 0.9, 0.25, 1),
+      opacity 0.15s ease;
+  }
+}
+
+.tile-peek-layer.is-visible .tile-peek-card {
+  opacity: 1;
+}
+
+.tile-peek-card.is-checked {
+  background: linear-gradient(145deg, rgba(94, 62, 14, 0.97) 0%, rgba(62, 28, 92, 0.97) 100%);
+  border-color: var(--gold-400);
+  color: var(--gold-100);
+}
+
+.tile-peek-card.is-free {
+  background: linear-gradient(145deg, rgba(110, 74, 16, 0.97) 0%, rgba(112, 34, 58, 0.97) 100%);
+  border-color: var(--gold-300);
+  color: var(--gold-100);
+}
+
+.tile-peek-card.is-winning {
+  background: linear-gradient(145deg, rgba(164, 114, 16, 0.98) 0%, rgba(126, 66, 8, 0.98) 100%);
+  border-color: var(--gold-100);
+  color: #fffbeb;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.78),
+    0 0 42px rgba(251, 191, 36, 0.62);
+}
+
+.tile-peek-stamp {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 14px;
+  font-size: 1.15rem;
+}
+
+.tile-peek-text {
+  font-size: clamp(1.08rem, 4.4vw, 1.32rem);
+  font-weight: 700;
+  line-height: 1.38;
   overflow-wrap: break-word;
   hyphens: auto;
   -webkit-hyphens: auto;
 }
 
-.preview-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  padding-block-start: 0.25rem;
-}
-
-.btn-block {
-  inline-size: 100%;
-  min-block-size: 46px;
+.tile-peek-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--gold-200);
+  opacity: 0.92;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid rgba(251, 191, 36, 0.28);
 }
 
 /* Mobile Bottom Navigation Bar */
