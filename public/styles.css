@@ -1406,8 +1406,11 @@ dialog::backdrop {
 
 .tile-peek-card {
   position: fixed;
-  inset-block-start: 0;
-  inset-inline-start: 0;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  max-inline-size: calc(100dvw - 32px);
+  max-block-size: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1426,6 +1429,7 @@ dialog::backdrop {
   transform-origin: center center;
   will-change: transform, opacity;
   pointer-events: none;
+  overflow: hidden;
   transition: opacity 0.16s ease;
 }
 

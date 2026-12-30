@@ -337,8 +337,18 @@
 
     const tileRect = sourceBtn.getBoundingClientRect();
     const gridRect = gridEl.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vv = window.visualViewport;
+    const vpLeft = vv ? vv.offsetLeft : 0;
+    const vpTop = vv ? vv.offsetTop : 0;
+    const vpWidth = Math.min(
+      document.documentElement.clientWidth || window.innerWidth,
+      vv ? vv.width : window.innerWidth
+    );
+    const vpHeight = Math.min(
+      document.documentElement.clientHeight || window.innerHeight,
+      vv ? vv.height : window.innerHeight
+    );
+    const margin = 16;
 
     // Configure card appearance & content to match the pressed tile
     el.tilePeekCard.className = 'tile-peek-card';
@@ -360,12 +370,24 @@
       el.tilePeekStatus.textContent = 'Noch offen';
     }
 
-    // Size the floating zoomed card cleanly (~2.8x tile width, bounded to screen)
-    const targetWidth = Math.round(
-      Math.min(Math.max(tileRect.width * 2.85, 228), Math.min(gridRect.width - 8, vw - 24), 340)
+    // Size the floating zoomed card strictly within the visible viewport
+    const maxCardWidth = Math.max(180, vpWidth - margin * 2);
+    const preferredWidth = Math.min(
+      Math.max(tileRect.width * 2.85, 240),
+      Math.min(gridRect.width - 8, maxCardWidth),
+      330
     );
-    el.tilePeekCard.style.inlineSize = `${targetWidth}px`;
-    el.tilePeekCard.style.minBlockSize = `${Math.round(Math.min(targetWidth * 0.68, 220))}px`;
+    const targetWidth = Math.round(Math.min(preferredWidth, maxCardWidth));
+
+    // Reset position & transform before measuring so previous peeks never distort size
+    el.tilePeekCard.style.transition = 'none';
+    el.tilePeekCard.style.left = '0px';
+    el.tilePeekCard.style.top = '0px';
+    el.tilePeekCard.style.transform = 'none';
+    el.tilePeekCard.style.width = `${targetWidth}px`;
+    el.tilePeekCard.style.maxWidth = `${maxCardWidth}px`;
+    el.tilePeekCard.style.minHeight = `${Math.round(Math.min(targetWidth * 0.62, 190))}px`;
+    el.tilePeekCard.style.maxHeight = `${Math.max(140, Math.round(vpHeight - margin * 2))}px`;
 
     // Show layer in Top Layer so it floats cleanly above all tiles & open dialogs
     if (typeof el.tilePeekLayer.showPopover === 'function') {
@@ -380,41 +402,45 @@
       el.tilePeekLayer.classList.add('is-open');
     }
 
-    // Measure actual card height after content layout
-    el.tilePeekCard.style.transform = 'none';
+    // Measure actual card dimensions at (0, 0)
     const cardRect = el.tilePeekCard.getBoundingClientRect();
-    const cardWidth = cardRect.width || targetWidth;
-    const cardHeight = cardRect.height || Math.round(targetWidth * 0.72);
+    const cardWidth = Math.min(cardRect.width || targetWidth, maxCardWidth);
+    const cardHeight = Math.min(cardRect.height || Math.round(targetWidth * 0.68), vpHeight - margin * 2);
 
-    const margin = 12;
     const tileCenterX = tileRect.left + tileRect.width / 2;
     const tileCenterY = tileRect.top + tileRect.height / 2;
 
-    // Horizontally centered on the tile, clamped safely within viewport
-    const targetLeft = Math.round(
-      Math.max(margin, Math.min(tileCenterX - cardWidth / 2, vw - cardWidth - margin))
-    );
+    // Horizontally: center nicely on narrow mobile screens, or follow tile on wide screens,
+    // ALWAYS clamped strictly inside [vpLeft + margin, vpLeft + vpWidth - cardWidth - margin]
+    const minLeft = vpLeft + margin;
+    const maxLeft = Math.max(minLeft, vpLeft + vpWidth - cardWidth - margin);
+    const desiredLeft = vpWidth <= 560
+      ? vpLeft + (vpWidth - cardWidth) / 2
+      : tileCenterX - cardWidth / 2;
+    const targetLeft = Math.round(Math.max(minLeft, Math.min(desiredLeft, maxLeft)));
 
-    // Vertically: on touch, float above the finger so the thumb doesn't cover the text;
-    // if the tile is near the very top edge, float just below it instead.
-    let targetTop;
+    // Vertically: on touch, float above the finger (or below for top-row tiles),
+    // ALWAYS clamped strictly inside [vpTop + margin, vpTop + vpHeight - cardHeight - margin]
+    const minTop = vpTop + margin;
+    const maxTop = Math.max(minTop, vpTop + vpHeight - cardHeight - margin);
+    let desiredTop;
     if (pointerType === 'touch') {
-      const aboveTop = tileRect.top - cardHeight - 14;
-      const belowTop = tileRect.bottom + 14;
-      if (aboveTop >= margin) {
-        targetTop = aboveTop;
-      } else if (belowTop + cardHeight <= vh - margin) {
-        targetTop = belowTop;
+      const aboveTop = tileRect.top - cardHeight - 16;
+      const belowTop = tileRect.bottom + 16;
+      if (aboveTop >= minTop) {
+        desiredTop = aboveTop;
+      } else if (belowTop <= maxTop) {
+        desiredTop = belowTop;
       } else {
-        targetTop = tileCenterY - cardHeight / 2;
+        desiredTop = vpTop + (vpHeight - cardHeight) / 2;
       }
     } else {
-      targetTop = tileCenterY - cardHeight / 2;
+      desiredTop = tileCenterY - cardHeight / 2;
     }
-    targetTop = Math.round(Math.max(margin, Math.min(targetTop, vh - cardHeight - margin)));
+    const targetTop = Math.round(Math.max(minTop, Math.min(desiredTop, maxTop)));
 
-    el.tilePeekCard.style.insetInlineStart = `${targetLeft}px`;
-    el.tilePeekCard.style.insetBlockStart = `${targetTop}px`;
+    el.tilePeekCard.style.left = `${targetLeft}px`;
+    el.tilePeekCard.style.top = `${targetTop}px`;
 
     // FLIP start transform from the exact source tile center & scale
     const targetCenterX = targetLeft + cardWidth / 2;
@@ -428,7 +454,6 @@
 
     // Apply starting transform, force reflow, then animate to full enlarged size
     el.tilePeekLayer.classList.remove('is-visible');
-    el.tilePeekCard.style.transition = 'none';
     el.tilePeekCard.style.transform = `translate3d(${startDx}px, ${startDy}px, 0) scale(${startScale})`;
     void el.tilePeekCard.offsetWidth;
     el.tilePeekCard.style.transition = '';
