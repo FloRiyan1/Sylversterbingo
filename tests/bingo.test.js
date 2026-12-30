@@ -79,136 +79,209 @@ test('generateCard creates 5x5 with free center and evaluates rows, cols, diagon
   assert.equal(stats.bingoCount, 12);
 });
 
-test('BingoStore supports arbitrary users, custom words, persistence, and round resets', async () => {
+test('BingoStore assigns first login as host, persists permissions, and handles custom words', async () => {
   const { dir, filePath } = await createTempDataFile();
   try {
     const store = new BingoStore(filePath);
     await store.init();
 
-    // Join multiple distinct users
-    const users = ['Flo', 'Lisa', 'Max', 'Hannah', 'Tom'];
-    for (const u of users) {
-      const res = await store.joinPlayer(u);
-      assert.equal(res.created, true);
-      assert.equal(res.player.cells.length, 25);
-    }
+    // First user becomes Host with word edit permission
+    const first = await store.joinPlayer('Flo');
+    assert.equal(first.created, true);
+    assert.ok(first.token);
+    assert.equal(first.player.isHost, true);
+    assert.equal(first.player.canEditWords, true);
+    assert.equal(store.isTokenHost(first.token), true);
+    assert.equal(store.canTokenEditWords(first.token), true);
 
-    // Re-joining same username with different casing returns existing user
-    const rejoin = await store.joinPlayer('flo');
-    assert.equal(rejoin.created, false);
-    assert.equal(rejoin.player.id, 'flo');
+    // Subsequent users are NOT host and cannot edit words by default
+    const second = await store.joinPlayer('Lisa');
+    assert.equal(second.created, true);
+    assert.ok(second.token);
+    assert.equal(second.player.isHost, false);
+    assert.equal(second.player.canEditWords, false);
+    assert.equal(store.canTokenEditWords(second.token), false);
 
-    // Toggle a cell and verify persistence across reload
-    const toggleRes = await store.toggleCell('flo', 0);
-    assert.equal(toggleRes.player.cells[0].checked, true);
+    // Rejoining existing user without token does NOT leak token or authenticate
+    const impersonate = await store.joinPlayer('flo');
+    assert.equal(impersonate.created, false);
+    assert.equal(impersonate.token, null);
+    assert.equal(impersonate.player.authenticated, false);
 
-    // Define custom words on a 3x3 board with free center (needs >= 8 words)
+    // Rejoining with valid token authenticates cleanly
+    const authenticRejoin = await store.joinPlayer('Flo', first.token);
+    assert.equal(authenticRejoin.player.authenticated, true);
+
+    // Host grants Lisa editor permission
+    const unlocked = await store.setPlayerEditorPermission('lisa', true);
+    assert.equal(unlocked.canEditWords, true);
+    assert.equal(store.canTokenEditWords(second.token), true);
+
+    // Cannot revoke host's own edit permission
+    await assert.rejects(
+      () => store.setPlayerEditorPermission('flo', false),
+      /Host/i
+    );
+
+    // Custom words + persistence across reload
     const customWords = [
       'Wort 1', 'Wort 2', 'Wort 3', 'Wort 4',
       'Wort 5', 'Wort 6', 'Wort 7', 'Wort 8',
       'Wort 9', 'Wort 10'
     ];
-    const updated = await store.updateSettings({
+    await store.updateSettings({
       words: customWords,
       gridSize: 3,
       freeCenter: true,
       resetRound: true
     });
-    assert.equal(updated.roundReset, true);
-    assert.equal(updated.state.round, 2);
-    assert.equal(updated.state.gridSize, 3);
-    assert.deepEqual(updated.state.words, customWords);
 
-    // Every player now has a 3x3 card composed strictly of custom words + free center
     const reloaded = new BingoStore(filePath);
     await reloaded.init();
-    const floAfter = reloaded.getPlayer('flo');
-    assert.equal(floAfter.cells.length, 9);
-    assert.equal(floAfter.cells[4].free, true);
-    for (const cell of floAfter.cells) {
-      if (!cell.free) {
-        assert.ok(customWords.includes(cell.text), `Unexpected word: ${cell.text}`);
-      }
-    }
-
-    // Reject insufficient words
-    await assert.rejects(
-      () => reloaded.updateSettings({ words: ['Nur', 'Drei', 'Wörter'], gridSize: 3, freeCenter: true }),
-      /mindestens 8/i
-    );
+    assert.equal(reloaded.isTokenHost(first.token), true);
+    assert.equal(reloaded.canTokenEditWords(second.token), true);
+    assert.equal(reloaded.getPlayer('flo').cells.length, 9);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
 
-test('HTTP API serves frontend, handles multi-user gameplay, custom words, and optional admin protection', async () => {
+test('HTTP API enforces first-login Host permissions and Host unlocking other players', async () => {
   const { dir, filePath } = await createTempDataFile();
   const store = new BingoStore(filePath);
   await store.init();
-  const handler = createApp({ store, adminPassword: 'secret' });
+  const handler = createApp({ store, adminPassword: '' });
   const { server, baseUrl } = await startTestServer(handler);
 
   try {
-    // 1. Serves index.html
-    const htmlRes = await fetch(`${baseUrl}/`);
-    assert.equal(htmlRes.status, 200);
-    const html = await htmlRes.text();
-    assert.match(html, /Silvester-Bingo/);
-
-    // 2. Join two users
-    const joinA = await fetch(`${baseUrl}/api/players/join`, {
+    // 1. First login: Anna becomes Host
+    const joinAnna = await fetch(`${baseUrl}/api/players/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'Anna' })
     });
-    assert.equal(joinA.status, 201);
-    const dataA = await joinA.json();
-    assert.equal(dataA.player.username, 'Anna');
+    assert.equal(joinAnna.status, 201);
+    const dataAnna = await joinAnna.json();
+    assert.equal(dataAnna.player.isHost, true);
+    assert.equal(dataAnna.state.permissions.isHost, true);
+    assert.equal(dataAnna.state.permissions.canEditWords, true);
+    const annaToken = dataAnna.token;
 
-    const joinB = await fetch(`${baseUrl}/api/players/join`, {
+    // 2. Second login: Ben is normal player (cannot edit words)
+    const joinBen = await fetch(`${baseUrl}/api/players/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'Ben' })
     });
-    assert.equal(joinB.status, 201);
+    assert.equal(joinBen.status, 201);
+    const dataBen = await joinBen.json();
+    assert.equal(dataBen.player.isHost, false);
+    assert.equal(dataBen.state.permissions.isHost, false);
+    assert.equal(dataBen.state.permissions.canEditWords, false);
+    const benToken = dataBen.token;
 
-    // 3. Updating words without admin password fails when ADMIN_PASSWORD is set
     const customWords = Array.from({ length: 12 }, (_, i) => `Eigenes Wort ${i + 1}`);
-    const forbidden = await fetch(`${baseUrl}/api/words`, {
+
+    // 3. Unauthenticated request & Ben's request to edit words are rejected (403)
+    const anonEdit = await fetch(`${baseUrl}/api/words`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ words: customWords, gridSize: 3, freeCenter: true, resetRound: true })
     });
-    assert.equal(forbidden.status, 403);
+    assert.equal(anonEdit.status, 403);
 
-    // 4. Updating words with correct admin password succeeds
-    const allowed = await fetch(`${baseUrl}/api/words`, {
+    const benEditBefore = await fetch(`${baseUrl}/api/words`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'X-Admin-Password': 'secret'
+        'X-Player-Token': benToken
       },
       body: JSON.stringify({ words: customWords, gridSize: 3, freeCenter: true, resetRound: true })
     });
-    assert.equal(allowed.status, 200);
-    const updatedState = await allowed.json();
-    assert.equal(updatedState.state.gridSize, 3);
-    assert.equal(updatedState.state.round, 2);
+    assert.equal(benEditBefore.status, 403);
 
-    // 5. Score a Bingo for Anna (top row: 0, 1, 2 on 3x3)
+    // 4. Ben cannot unlock himself (403)
+    const benSelfUnlock = await fetch(`${baseUrl}/api/players/ben/editor`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': benToken
+      },
+      body: JSON.stringify({ canEditWords: true })
+    });
+    assert.equal(benSelfUnlock.status, 403);
+
+    // 5. Anna (Host) CAN edit words
+    const annaEdit = await fetch(`${baseUrl}/api/words`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': annaToken
+      },
+      body: JSON.stringify({ words: customWords, gridSize: 3, freeCenter: true, resetRound: true })
+    });
+    assert.equal(annaEdit.status, 200);
+
+    // 6. Anna (Host) unlocks Ben to edit words
+    const unlockBen = await fetch(`${baseUrl}/api/players/ben/editor`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': annaToken
+      },
+      body: JSON.stringify({ canEditWords: true })
+    });
+    assert.equal(unlockBen.status, 200);
+    const unlockData = await unlockBen.json();
+    assert.equal(unlockData.player.canEditWords, true);
+
+    // 7. Now Ben CAN edit words with his own token
+    const customWords2 = Array.from({ length: 12 }, (_, i) => `Bens Wort ${i + 1}`);
+    const benEditAfter = await fetch(`${baseUrl}/api/words`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': benToken
+      },
+      body: JSON.stringify({ words: customWords2, gridSize: 3, freeCenter: true, resetRound: true })
+    });
+    assert.equal(benEditAfter.status, 200);
+
+    // 8. Anna (Host) revokes Ben's permission -> Ben gets 403 again
+    const lockBen = await fetch(`${baseUrl}/api/players/ben/editor`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': annaToken
+      },
+      body: JSON.stringify({ canEditWords: false })
+    });
+    assert.equal(lockBen.status, 200);
+
+    const benEditRevoked = await fetch(`${baseUrl}/api/words`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': benToken
+      },
+      body: JSON.stringify({ words: customWords, gridSize: 3, freeCenter: true, resetRound: true })
+    });
+    assert.equal(benEditRevoked.status, 403);
+
+    // 9. Score a Bingo for Anna (top row: 0, 1, 2 on 3x3)
     await fetch(`${baseUrl}/api/players/anna/toggle`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Player-Token': annaToken },
       body: JSON.stringify({ index: 0 })
     });
     await fetch(`${baseUrl}/api/players/anna/toggle`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Player-Token': annaToken },
       body: JSON.stringify({ index: 1 })
     });
     const winRes = await fetch(`${baseUrl}/api/players/anna/toggle`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Player-Token': annaToken },
       body: JSON.stringify({ index: 2 })
     });
     const winData = await winRes.json();

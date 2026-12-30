@@ -2,6 +2,7 @@
 
 (function initSilvesterBingoApp() {
   const STORAGE_KEY_USER = 'silvester_bingo_username';
+  const STORAGE_KEY_TOKENS = 'silvester_bingo_tokens';
   const STORAGE_KEY_SOUND = 'silvester_bingo_sound';
 
   const state = {
@@ -11,15 +12,55 @@
     requiredWords: 24,
     words: [],
     defaultWords: [],
+    hostPlayerId: null,
+    hostUsername: null,
     settingsProtected: false,
     leaderboard: [],
     player: null,
+    permissions: {
+      isHost: false,
+      canEditWords: false
+    },
     soundEnabled: localStorage.getItem(STORAGE_KEY_SOUND) !== 'off',
-    inspectedPlayerId: null
+    inspectedPlayer: null
   };
 
   let eventSource = null;
   let audioCtx = null;
+
+  // Token Storage per Player ID (keeps tokens intact when switching players on same device)
+  function loadTokens() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_TOKENS);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function savePlayerToken(playerId, token) {
+    if (!playerId || !token) return;
+    const map = loadTokens();
+    map[playerId] = token;
+    localStorage.setItem(STORAGE_KEY_TOKENS, JSON.stringify(map));
+  }
+
+  function getStoredTokenForUsername(username) {
+    if (!username) return '';
+    const key = String(username).trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-DE');
+    const map = loadTokens();
+    return typeof map[key] === 'string' ? map[key] : '';
+  }
+
+  function getActiveToken() {
+    if (state.player && state.player.id) {
+      const map = loadTokens();
+      return typeof map[state.player.id] === 'string' ? map[state.player.id] : '';
+    }
+    const savedName = localStorage.getItem(STORAGE_KEY_USER) || '';
+    return getStoredTokenForUsername(savedName);
+  }
 
   // DOM References
   const el = {
@@ -27,6 +68,7 @@
     countdownLabel: document.getElementById('countdown-label'),
     countdownValue: document.getElementById('countdown-value'),
     btnOpenWords: document.getElementById('btn-open-words'),
+    btnManageEditors: document.getElementById('btn-manage-editors'),
     btnSwitchPlayer: document.getElementById('btn-switch-player'),
     activeUserLabel: document.getElementById('active-user-label'),
     btnToggleFireworks: document.getElementById('btn-toggle-fireworks'),
@@ -41,12 +83,13 @@
     joinError: document.getElementById('join-error'),
     existingPlayersBox: document.getElementById('existing-players-box'),
     existingPlayersChips: document.getElementById('existing-players-chips'),
+    joinHostHint: document.getElementById('join-host-hint'),
     joinWordSummary: document.getElementById('join-word-summary'),
-    btnWelcomeWords: document.getElementById('btn-welcome-words'),
 
     gameSection: document.getElementById('game-section'),
     playerAvatar: document.getElementById('player-avatar'),
     playerHeading: document.getElementById('player-heading'),
+    statRole: document.getElementById('stat-role'),
     statChecked: document.getElementById('stat-checked'),
     statBingos: document.getElementById('stat-bingos'),
     liveStatus: document.getElementById('live-status'),
@@ -92,7 +135,12 @@
     inspectTitle: document.getElementById('inspect-dialog-title'),
     inspectMeta: document.getElementById('inspect-dialog-meta'),
     inspectGrid: document.getElementById('inspect-grid'),
+    btnToggleInspectedEditor: document.getElementById('btn-toggle-inspected-editor'),
     btnDeleteInspected: document.getElementById('btn-delete-inspected'),
+
+    editorsDialog: document.getElementById('editors-dialog'),
+    editorsList: document.getElementById('editors-list'),
+    editorsEmpty: document.getElementById('editors-empty'),
 
     confirmDialog: document.getElementById('confirm-dialog'),
     confirmTitle: document.getElementById('confirm-dialog-title'),
@@ -120,7 +168,7 @@
     }
   }
 
-  // Web Audio API Festive Chimes (zero external audio files)
+  // Web Audio API Festive Chimes
   function playTone(type) {
     if (!state.soundEnabled) return;
     try {
@@ -156,14 +204,20 @@
     }
   }
 
-  // API Helper
-  async function api(path, options = {}) {
+  // API Helper (automatically attaches X-Player-Token if available)
+  async function api(path, options = {}, explicitToken = null) {
+    const token = explicitToken !== null ? explicitToken : getActiveToken();
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    };
+    if (token) {
+      headers['X-Player-Token'] = token;
+    }
+
     const res = await fetch(path, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {})
-      },
-      ...options
+      ...options,
+      headers
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -181,10 +235,10 @@
 
     window.setTimeout(() => {
       toast.remove();
-    }, variant === 'bingo' ? 6000 : 3500);
+    }, variant === 'bingo' ? 6000 : 3800);
   }
 
-  // Countdown to next New Year (Jan 1, 00:00:00 local time)
+  // Countdown to next New Year
   function updateCountdown() {
     const now = new Date();
     const isNewYearDay = now.getMonth() === 0 && now.getDate() === 1;
@@ -212,7 +266,6 @@
       : `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   }
 
-  // Parse unique words from textarea
   function parseTextareaWords(text) {
     const seen = new Set();
     const words = [];
@@ -256,7 +309,8 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chip-btn';
-      btn.textContent = p.hasBingo ? `🏆 ${p.username}` : p.username;
+      const prefix = p.isHost ? '👑 ' : p.canEditWords ? '✏️ ' : p.hasBingo ? '🏆 ' : '';
+      btn.textContent = `${prefix}${p.username}`;
       btn.addEventListener('click', () => onPick(p.username));
       container.appendChild(btn);
     }
@@ -278,6 +332,7 @@
       if (winningSet.has(idx)) btn.classList.add('is-winning');
 
       btn.setAttribute('aria-pressed', String(Boolean(cell.checked)));
+      btn.title = cell.text;
       if (!interactive || cell.free) {
         btn.disabled = !interactive;
       }
@@ -368,6 +423,20 @@
 
       nameWrap.append(rankEl, nameEl);
 
+      if (entry.isHost) {
+        const hostTag = document.createElement('span');
+        hostTag.className = 'role-tag';
+        hostTag.title = 'Host (darf Wörter bearbeiten & Spieler freischalten)';
+        hostTag.textContent = '👑';
+        nameWrap.appendChild(hostTag);
+      } else if (entry.canEditWords) {
+        const editTag = document.createElement('span');
+        editTag.className = 'role-tag';
+        editTag.title = 'Darf Wörter bearbeiten';
+        editTag.textContent = '✏️';
+        nameWrap.appendChild(editTag);
+      }
+
       const badge = document.createElement('span');
       badge.className = entry.hasBingo
         ? 'leaderboard-badge badge-bingo'
@@ -395,9 +464,62 @@
     });
   }
 
+  function renderEditorsList() {
+    const others = state.leaderboard.filter((p) => !p.isHost);
+    el.editorsList.innerHTML = '';
+
+    if (others.length === 0) {
+      el.editorsEmpty.classList.remove('hidden');
+      return;
+    }
+
+    el.editorsEmpty.classList.add('hidden');
+    for (const p of others) {
+      const li = document.createElement('li');
+      li.className = 'editor-row';
+
+      const info = document.createElement('div');
+      info.className = 'editor-row-info';
+
+      const name = document.createElement('span');
+      name.className = 'editor-row-name';
+      name.textContent = p.username;
+
+      const status = document.createElement('span');
+      status.className = p.canEditWords ? 'editor-row-status is-unlocked' : 'editor-row-status';
+      status.textContent = p.canEditWords
+        ? '✏️ Freigeschaltet zum Wörter-Bearbeiten'
+        : '🔒 Nur spielen (keine Wort-Bearbeitung)';
+
+      info.append(name, status);
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = p.canEditWords ? 'btn btn-danger-ghost btn-xs' : 'btn btn-gold btn-xs';
+      toggleBtn.textContent = p.canEditWords ? '🔒 Sperren' : '🔓 Freischalten';
+      toggleBtn.addEventListener('click', () => handleSetPlayerEditor(p.id, !p.canEditWords));
+
+      li.append(info, toggleBtn);
+      el.editorsList.appendChild(li);
+    }
+  }
+
   function renderAll() {
     el.roundBadge.textContent = `Runde ${state.round}`;
     el.joinWordSummary.textContent = `${state.words.length} Wörter im Pool · ${state.gridSize}×${state.gridSize} Spielfeld`;
+
+    if (state.hostUsername) {
+      el.joinHostHint.textContent = `👑 Host dieser Runde: ${state.hostUsername} — nur der Host und von ihm freigeschaltete Spieler können die Wörter bearbeiten.`;
+    } else {
+      el.joinHostHint.textContent = '👑 Du bist der erste Login! Mit deinem Benutzernamen wirst du automatisch Host und kannst Wörter definieren sowie andere Spieler freischalten.';
+    }
+
+    const canEdit = Boolean(state.permissions && state.permissions.canEditWords);
+    const isHost = Boolean(state.permissions && state.permissions.isHost);
+
+    el.btnOpenWords.classList.toggle('hidden', !canEdit);
+    el.btnManageEditors.classList.toggle('hidden', !isHost);
+    el.btnNewRound.classList.toggle('hidden', !canEdit);
 
     renderPlayerChips(el.existingPlayersChips, el.existingPlayersBox, state.leaderboard, (name) => {
       joinWithUsername(name);
@@ -406,6 +528,18 @@
       el.switchDialog.close();
       joinWithUsername(name);
     });
+
+    if (el.editorsDialog.open) {
+      if (isHost) {
+        renderEditorsList();
+      } else {
+        el.editorsDialog.close();
+      }
+    }
+
+    if (el.wordsDialog.open && !canEdit) {
+      el.wordsDialog.close();
+    }
 
     if (!state.player) {
       el.joinSection.classList.remove('hidden');
@@ -425,6 +559,22 @@
     el.playerAvatar.textContent = p.username.charAt(0).toUpperCase();
     el.playerHeading.textContent = p.username;
     el.statChecked.textContent = `${stats.checkedCount} / ${stats.totalCells} abgehakt`;
+
+    if (isHost) {
+      el.statRole.className = 'pill pill-gold';
+      el.statRole.textContent = '👑 Host';
+      el.statRole.classList.remove('hidden');
+    } else if (canEdit) {
+      el.statRole.className = 'pill pill-emerald';
+      el.statRole.textContent = '✏️ Darf Wörter bearbeiten';
+      el.statRole.classList.remove('hidden');
+    } else if ((p.isHost || p.canEditWords) && !p.authenticated) {
+      el.statRole.className = 'pill pill-subtle';
+      el.statRole.textContent = '🔒 Fremdes Gerät (nur spielen)';
+      el.statRole.classList.remove('hidden');
+    } else {
+      el.statRole.classList.add('hidden');
+    }
 
     if (stats.hasBingo) {
       el.statBingos.classList.remove('hidden');
@@ -474,15 +624,25 @@
   }
 
   function openWordsDialog() {
+    if (!state.permissions.canEditWords) {
+      showToast('🔒 Nur der Host oder freigeschaltete Spieler dürfen die Wörter bearbeiten.');
+      return;
+    }
     el.wordsError.hidden = true;
     el.gridSizeSelect.value = String(state.gridSize);
     el.freeCenterCheckbox.checked = Boolean(state.freeCenter);
     el.wordsTextarea.value = state.words.join('\n');
     el.resetRoundCheckbox.checked = true;
     el.adminPasswordInput.value = '';
-    el.adminPasswordGroup.classList.toggle('hidden', !state.settingsProtected);
+    el.adminPasswordGroup.classList.toggle('hidden', !state.settingsProtected || state.permissions.canEditWords);
     updateWordsEditorValidation();
     el.wordsDialog.showModal();
+  }
+
+  function openEditorsDialog() {
+    if (!state.permissions.isHost) return;
+    renderEditorsList();
+    el.editorsDialog.showModal();
   }
 
   function openSwitchDialog() {
@@ -495,19 +655,45 @@
     el.switchDialog.showModal();
   }
 
+  function syncInspectDialogButtons() {
+    const p = state.inspectedPlayer;
+    if (!p) return;
+    const isHost = Boolean(state.permissions && state.permissions.isHost);
+    const isSelf = Boolean(state.player && state.player.id === p.id);
+
+    if (isHost && !p.isHost) {
+      el.btnToggleInspectedEditor.classList.remove('hidden');
+      el.btnToggleInspectedEditor.className = p.canEditWords ? 'btn btn-danger-ghost' : 'btn btn-gold';
+      el.btnToggleInspectedEditor.textContent = p.canEditWords
+        ? '🔒 Wort-Bearbeitung sperren'
+        : '🔓 Zum Wörter-Bearbeiten freischalten';
+    } else {
+      el.btnToggleInspectedEditor.classList.add('hidden');
+    }
+
+    const canDelete = isHost || (isSelf && Boolean(state.player && state.player.authenticated));
+    el.btnDeleteInspected.classList.toggle('hidden', !canDelete);
+  }
+
   async function openInspectDialog(playerId) {
     try {
       const data = await api(`/api/players/${encodeURIComponent(playerId)}`);
       const p = data.player;
-      state.inspectedPlayerId = p.id;
+      state.inspectedPlayer = p;
+      const roleNote = p.isHost
+        ? ' · 👑 Host'
+        : p.canEditWords
+          ? ' · ✏️ Darf Wörter bearbeiten'
+          : '';
       el.inspectTitle.textContent = `Karte von ${p.username}`;
-      el.inspectMeta.textContent = p.stats.fullHouse
+      el.inspectMeta.textContent = (p.stats.fullHouse
         ? `👑 Full House · ${p.stats.checkedCount}/${p.stats.totalCells} Felder`
         : p.stats.hasBingo
           ? `🏆 ${p.stats.bingoCount}× BINGO · ${p.stats.checkedCount}/${p.stats.totalCells} Felder`
-          : `${p.stats.checkedCount}/${p.stats.totalCells} Felder abgehakt`;
+          : `${p.stats.checkedCount}/${p.stats.totalCells} Felder abgehakt`) + roleNote;
 
       renderBoard(el.inspectGrid, p.cells, state.gridSize, p.stats.winningCells, false);
+      syncInspectDialogButtons();
       el.inspectDialog.showModal();
     } catch (err) {
       showToast(err.message);
@@ -534,25 +720,33 @@
     });
   }
 
-  // Server Actions
-  async function loadState(usernameOverride = null) {
-    const savedName = usernameOverride !== null
-      ? usernameOverride
-      : (state.player ? state.player.username : localStorage.getItem(STORAGE_KEY_USER) || '');
-    const query = savedName ? `?user=${encodeURIComponent(savedName)}` : '';
-    const data = await api(`/api/state${query}`);
-
+  function applyPublicState(data) {
     state.round = data.round;
     state.gridSize = data.gridSize;
     state.freeCenter = data.freeCenter;
     state.requiredWords = data.requiredWords;
     state.words = data.words;
+    state.hostPlayerId = data.hostPlayerId || null;
+    state.hostUsername = data.hostUsername || null;
     if (Array.isArray(data.defaultWords)) {
       state.defaultWords = data.defaultWords;
     }
     state.settingsProtected = Boolean(data.settingsProtected);
     state.leaderboard = data.leaderboard || [];
     state.player = data.player || null;
+    state.permissions = data.permissions || { isHost: false, canEditWords: false };
+  }
+
+  // Server Actions
+  async function loadState(usernameOverride = null) {
+    const savedName = usernameOverride !== null
+      ? usernameOverride
+      : (state.player ? state.player.username : localStorage.getItem(STORAGE_KEY_USER) || '');
+    const query = savedName ? `?user=${encodeURIComponent(savedName)}` : '';
+    const tokenForUser = getStoredTokenForUsername(savedName);
+    const data = await api(`/api/state${query}`, {}, tokenForUser);
+
+    applyPublicState(data);
 
     if (savedName && !state.player) {
       localStorage.removeItem(STORAGE_KEY_USER);
@@ -571,30 +765,68 @@
     }
 
     try {
-      const data = await api('/api/players/join', {
-        method: 'POST',
-        body: JSON.stringify({ username: trimmed })
-      });
-      localStorage.setItem(STORAGE_KEY_USER, data.player.username);
-      state.player = data.player;
-      if (data.state) {
-        state.round = data.state.round;
-        state.gridSize = data.state.gridSize;
-        state.freeCenter = data.state.freeCenter;
-        state.words = data.state.words;
-        state.leaderboard = data.state.leaderboard;
-      }
-      renderAll();
-      showToast(
-        data.created
-          ? `🎆 Willkommen, ${data.player.username}! Deine Karte wurde gemischt.`
-          : `✨ Willkommen zurück, ${data.player.username}!`
+      const existingToken = getStoredTokenForUsername(trimmed);
+      const data = await api(
+        '/api/players/join',
+        {
+          method: 'POST',
+          body: JSON.stringify({ username: trimmed, token: existingToken || undefined })
+        },
+        existingToken
       );
+
+      if (data.token && data.player && data.player.id) {
+        savePlayerToken(data.player.id, data.token);
+      }
+
+      localStorage.setItem(STORAGE_KEY_USER, data.player.username);
+      if (data.state) {
+        applyPublicState(data.state);
+      } else {
+        state.player = data.player;
+      }
+
+      renderAll();
+
+      if (data.created && state.permissions.isHost) {
+        showToast(`👑 Willkommen, ${data.player.username}! Du bist Host und kannst Wörter bearbeiten & Spieler freischalten.`);
+      } else if (data.created) {
+        showToast(`🎆 Willkommen, ${data.player.username}! Deine Bingo-Karte wurde gemischt.`);
+      } else if ((data.player.isHost || data.player.canEditWords) && !data.player.authenticated) {
+        showToast(`✨ Angemeldet als ${data.player.username} (Bearbeitungsrechte nur auf dem ursprünglichen Gerät).`);
+      } else {
+        showToast(`✨ Willkommen zurück, ${data.player.username}!`);
+      }
       return true;
     } catch (err) {
       errorTarget.textContent = err.message;
       errorTarget.hidden = false;
       return false;
+    }
+  }
+
+  async function handleSetPlayerEditor(targetPlayerId, canEditWords) {
+    try {
+      const data = await api(`/api/players/${encodeURIComponent(targetPlayerId)}/editor`, {
+        method: 'POST',
+        body: JSON.stringify({ canEditWords })
+      });
+      state.leaderboard = data.leaderboard;
+      if (state.inspectedPlayer && state.inspectedPlayer.id === targetPlayerId) {
+        state.inspectedPlayer = data.player;
+        syncInspectDialogButtons();
+      }
+      renderLeaderboard();
+      if (el.editorsDialog.open) {
+        renderEditorsList();
+      }
+      showToast(
+        canEditWords
+          ? `🔓 ${data.player.username} darf jetzt Wörter bearbeiten!`
+          : `🔒 Bearbeitungsrecht für ${data.player.username} entfernt.`
+      );
+    } catch (err) {
+      showToast(err.message);
     }
   }
 
@@ -654,7 +886,7 @@
       title: 'Neue Runde für alle starten?',
       message: 'Alle Spieler behalten ihren Benutzernamen, aber alle Bingo-Karten werden frisch gemischt und zurückgesetzt.',
       okLabel: 'Neue Runde starten',
-      requireAdmin: state.settingsProtected
+      requireAdmin: state.settingsProtected && !state.permissions.canEditWords
     });
     if (!accepted) return;
 
@@ -717,8 +949,8 @@
   }
 
   async function handleDeleteInspectedPlayer() {
-    if (!state.inspectedPlayerId) return;
-    const targetId = state.inspectedPlayerId;
+    if (!state.inspectedPlayer) return;
+    const targetId = state.inspectedPlayer.id;
     el.inspectDialog.close();
 
     const { accepted } = await askConfirm({
@@ -756,19 +988,52 @@
     eventSource.addEventListener('state', (e) => {
       try {
         const data = JSON.parse(e.data);
+        if (data.hostPlayerId !== undefined) {
+          state.hostPlayerId = data.hostPlayerId;
+          state.hostUsername = data.hostUsername || null;
+        }
         if (Array.isArray(data.leaderboard)) {
           state.leaderboard = data.leaderboard;
           renderLeaderboard();
           renderPlayerChips(el.existingPlayersChips, el.existingPlayersBox, state.leaderboard, (name) => {
             joinWithUsername(name);
           });
+          if (el.editorsDialog.open && state.permissions.isHost) {
+            renderEditorsList();
+          }
         }
-        // If current player was modified from another tab/device, refresh card
-        if (state.player && data.playerId === state.player.id) {
+        if (!state.player) {
+          renderAll();
+        } else if (data.playerId === state.player.id || data.reason === 'player_removed') {
           loadState();
         }
       } catch {
         // ignore parse errors
+      }
+    });
+
+    eventSource.addEventListener('permissions_updated', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (Array.isArray(data.leaderboard)) {
+          state.leaderboard = data.leaderboard;
+        }
+        if (state.player && data.playerId === state.player.id) {
+          loadState().then(() => {
+            if (data.canEditWords && state.permissions.canEditWords) {
+              showToast('✨ Du wurdest vom Host zum Bearbeiten der Wörter freigeschaltet!', 'bingo');
+            } else if (!data.canEditWords) {
+              showToast('🔒 Deine Freigabe zum Bearbeiten der Wörter wurde aufgehoben.');
+            }
+          });
+        } else {
+          renderLeaderboard();
+          if (el.editorsDialog.open && state.permissions.isHost) {
+            renderEditorsList();
+          }
+        }
+      } catch {
+        loadState();
       }
     });
 
@@ -820,7 +1085,6 @@
 
   // Event Wiring
   function bindEvents() {
-    // Close buttons for native dialogs
     document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = document.getElementById(btn.getAttribute('data-close-dialog'));
@@ -841,6 +1105,7 @@
 
     el.btnLogoutPlayer.addEventListener('click', () => {
       state.player = null;
+      state.permissions = { isHost: false, canEditWords: false };
       localStorage.removeItem(STORAGE_KEY_USER);
       el.switchDialog.close();
       el.usernameInput.value = '';
@@ -848,11 +1113,15 @@
     });
 
     el.btnOpenWords.addEventListener('click', openWordsDialog);
-    el.btnWelcomeWords.addEventListener('click', openWordsDialog);
+    el.btnManageEditors.addEventListener('click', openEditorsDialog);
     el.btnSwitchPlayer.addEventListener('click', openSwitchDialog);
     el.btnShuffleMine.addEventListener('click', handleShuffleMyBoard);
     el.btnNewRound.addEventListener('click', handleNewRound);
     el.btnDeleteInspected.addEventListener('click', handleDeleteInspectedPlayer);
+    el.btnToggleInspectedEditor.addEventListener('click', () => {
+      if (!state.inspectedPlayer) return;
+      handleSetPlayerEditor(state.inspectedPlayer.id, !state.inspectedPlayer.canEditWords);
+    });
 
     el.btnCelebrate.addEventListener('click', () => {
       playTone('bingo');

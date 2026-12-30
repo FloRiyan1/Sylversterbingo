@@ -30,9 +30,14 @@
       </div>
 
       <div class="top-actions">
-        <button id="btn-open-words" type="button" class="btn btn-gold">
+        <button id="btn-open-words" type="button" class="btn btn-gold hidden">
           <span aria-hidden="true">✏️</span>
           <span>Wörter bearbeiten</span>
+        </button>
+
+        <button id="btn-manage-editors" type="button" class="btn btn-ghost hidden">
+          <span aria-hidden="true">🔑</span>
+          <span>Freigaben</span>
         </button>
 
         <button id="btn-switch-player" type="button" class="btn btn-ghost hidden">
@@ -89,11 +94,12 @@
             <div id="existing-players-chips" class="chip-list"></div>
           </div>
 
+          <p id="join-host-hint" class="host-hint-box">
+            👑 Der erste Login wird automatisch Host und kann die Wörter bearbeiten sowie andere Spieler freischalten.
+          </p>
+
           <div class="join-footer">
             <span id="join-word-summary" class="muted-sm">30 Wörter im Pool · 5×5 Spielfeld</span>
-            <button id="btn-welcome-words" type="button" class="link-btn">
-              Eigene Wörter definieren →
-            </button>
           </div>
         </div>
       </section>
@@ -107,6 +113,7 @@
               <div class="player-meta">
                 <h2 id="player-heading" class="player-heading">Spieler</h2>
                 <div class="stats-row">
+                  <span id="stat-role" class="pill pill-gold hidden">👑 Host</span>
                   <span id="stat-checked" class="pill pill-subtle">0 / 25 abgehakt</span>
                   <span id="stat-bingos" class="pill pill-gold hidden">0× BINGO</span>
                   <span id="live-status" class="live-dot" title="Echtzeit-Synchronisierung aktiv">● Live</span>
@@ -147,7 +154,7 @@
                 <h2 class="card-title">Spieler &amp; Rangliste</h2>
                 <p id="leaderboard-subtitle" class="muted-sm">0 Spieler dabei</p>
               </div>
-              <button id="btn-new-round" type="button" class="btn btn-ghost btn-xs" title="Neue Runde für alle Spieler starten">
+              <button id="btn-new-round" type="button" class="btn btn-ghost btn-xs hidden" title="Neue Runde für alle Spieler starten">
                 <span aria-hidden="true">🔄</span>
                 <span>Neue Runde</span>
               </button>
@@ -300,8 +307,29 @@
     <div class="modal-body">
       <div id="inspect-grid" class="bingo-grid bingo-grid-readonly"></div>
       <div class="modal-footer">
-        <button id="btn-delete-inspected" type="button" class="btn btn-danger-ghost">Spieler entfernen</button>
+        <button id="btn-toggle-inspected-editor" type="button" class="btn btn-gold hidden">Freischalten</button>
+        <button id="btn-delete-inspected" type="button" class="btn btn-danger-ghost hidden">Spieler entfernen</button>
         <button type="button" class="btn btn-primary" data-close-dialog="inspect-dialog">Schließen</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog: Host Editor Permissions -->
+  <dialog id="editors-dialog" class="modal-dialog" closedby="any" aria-labelledby="editors-dialog-title">
+    <div class="modal-header">
+      <div>
+        <h1 id="editors-dialog-title" class="modal-title">Bearbeitungs-Freigaben</h1>
+        <p class="muted-sm">Schalte andere Spieler frei, damit sie ebenfalls Wörter bearbeiten &amp; neue Runden starten dürfen.</p>
+      </div>
+      <button type="button" class="btn-close" data-close-dialog="editors-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+    <div class="modal-body">
+      <ul id="editors-list" class="editors-list"></ul>
+      <p id="editors-empty" class="muted-sm hidden">
+        Noch keine weiteren Spieler angemeldet. Sobald andere mit ihrem Benutzernamen beitreten, kannst du sie hier freischalten.
+      </p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-dialog="editors-dialog">Fertig</button>
       </div>
     </div>
   </dialog>

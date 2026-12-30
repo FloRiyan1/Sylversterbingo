@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {
@@ -13,13 +14,18 @@ const {
   evaluateBoard
 } = require('./bingo');
 
+function generateToken() {
+  return crypto.randomBytes(24).toString('hex');
+}
+
 function createInitialState() {
   return {
-    version: 1,
+    version: 2,
     round: 1,
     gridSize: 5,
     freeCenter: true,
     words: DEFAULT_WORDS.slice(),
+    hostPlayerId: null,
     updatedAt: new Date().toISOString(),
     players: {}
   };
@@ -68,6 +74,10 @@ class BingoStore {
           joinedAt: player.joinedAt || new Date().toISOString(),
           updatedAt: player.updatedAt || new Date().toISOString(),
           firstBingoAt: player.firstBingoAt || null,
+          canEditWords: Boolean(player.canEditWords),
+          token: typeof player.token === 'string' && player.token.length >= 16
+            ? player.token
+            : generateToken(),
           cells: player.cells.map((c) => ({
             text: String(c && c.text ? c.text : ''),
             checked: Boolean(c && c.checked),
@@ -77,12 +87,31 @@ class BingoStore {
       }
     }
 
+    let hostPlayerId =
+      typeof parsed.hostPlayerId === 'string' && players[parsed.hostPlayerId]
+        ? parsed.hostPlayerId
+        : null;
+
+    if (!hostPlayerId) {
+      const sortedPlayers = Object.values(players).sort((a, b) =>
+        a.joinedAt.localeCompare(b.joinedAt)
+      );
+      if (sortedPlayers.length > 0) {
+        hostPlayerId = sortedPlayers[0].id;
+      }
+    }
+
+    if (hostPlayerId && players[hostPlayerId]) {
+      players[hostPlayerId].canEditWords = true;
+    }
+
     return {
-      version: 1,
+      version: 2,
       round: Number.isInteger(parsed.round) && parsed.round > 0 ? parsed.round : 1,
       gridSize,
       freeCenter: hasFreeCenterTile(gridSize, freeCenter),
       words: safeWords,
+      hostPlayerId,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
       players
     };
@@ -101,14 +130,39 @@ class BingoStore {
     return this._writeQueue;
   }
 
-  _formatPlayer(player) {
+  _matchesToken(player, token) {
+    if (!player || typeof token !== 'string' || !token || !player.token) return false;
+    const a = Buffer.from(player.token, 'utf8');
+    const b = Buffer.from(token, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  findPlayerByToken(token) {
+    if (typeof token !== 'string' || !token) return null;
+    for (const player of Object.values(this.state.players)) {
+      if (this._matchesToken(player, token)) {
+        return player;
+      }
+    }
+    return null;
+  }
+
+  _formatPlayer(player, authToken = null) {
     const stats = evaluateBoard(player.cells, this.state.gridSize);
+    const isHost = player.id === this.state.hostPlayerId;
+    const canEditWords = isHost || Boolean(player.canEditWords);
+    const authenticated = this._matchesToken(player, authToken);
+
     return {
       id: player.id,
       username: player.username,
       joinedAt: player.joinedAt,
       updatedAt: player.updatedAt,
       firstBingoAt: player.firstBingoAt,
+      isHost,
+      canEditWords,
+      authenticated,
       cells: player.cells,
       stats
     };
@@ -117,12 +171,15 @@ class BingoStore {
   getLeaderboard() {
     const list = Object.values(this.state.players).map((player) => {
       const stats = evaluateBoard(player.cells, this.state.gridSize);
+      const isHost = player.id === this.state.hostPlayerId;
       return {
         id: player.id,
         username: player.username,
         joinedAt: player.joinedAt,
         updatedAt: player.updatedAt,
         firstBingoAt: player.firstBingoAt,
+        isHost,
+        canEditWords: isHost || Boolean(player.canEditWords),
         checkedCount: stats.checkedCount,
         totalCells: stats.totalCells,
         bingoCount: stats.bingoCount,
@@ -144,10 +201,12 @@ class BingoStore {
     return list;
   }
 
-  getPublicState(activePlayerId = null) {
-    const activePlayer = activePlayerId && this.state.players[activePlayerId]
-      ? this._formatPlayer(this.state.players[activePlayerId])
+  getPublicState(activePlayerId = null, authToken = null) {
+    const rawActive = activePlayerId && this.state.players[activePlayerId]
+      ? this.state.players[activePlayerId]
       : null;
+    const activePlayer = rawActive ? this._formatPlayer(rawActive, authToken) : null;
+    const hostPlayer = this.state.hostPlayerId ? this.state.players[this.state.hostPlayerId] : null;
 
     return {
       round: this.state.round,
@@ -155,20 +214,38 @@ class BingoStore {
       freeCenter: this.state.freeCenter,
       requiredWords: getRequiredWordCount(this.state.gridSize, this.state.freeCenter),
       words: this.state.words.slice(),
+      hostPlayerId: this.state.hostPlayerId,
+      hostUsername: hostPlayer ? hostPlayer.username : null,
       updatedAt: this.state.updatedAt,
       playerCount: Object.keys(this.state.players).length,
       leaderboard: this.getLeaderboard(),
-      player: activePlayer
+      player: activePlayer,
+      permissions: {
+        isHost: Boolean(activePlayer && activePlayer.authenticated && activePlayer.isHost),
+        canEditWords: Boolean(activePlayer && activePlayer.authenticated && activePlayer.canEditWords)
+      }
     };
   }
 
-  getPlayer(playerId) {
+  getPlayer(playerId, authToken = null) {
     const player = this.state.players[playerId];
     if (!player) return null;
-    return this._formatPlayer(player);
+    return this._formatPlayer(player, authToken);
   }
 
-  async joinPlayer(rawUsername) {
+  canTokenEditWords(token) {
+    const player = this.findPlayerByToken(token);
+    if (!player) return false;
+    return player.id === this.state.hostPlayerId || Boolean(player.canEditWords);
+  }
+
+  isTokenHost(token) {
+    const player = this.findPlayerByToken(token);
+    if (!player) return false;
+    return player.id === this.state.hostPlayerId;
+  }
+
+  async joinPlayer(rawUsername, providedToken = null) {
     const validated = validateUsername(rawUsername);
     if (!validated.ok) {
       const err = new Error(validated.error);
@@ -179,30 +256,70 @@ class BingoStore {
     const { id, name } = validated;
     const existing = this.state.players[id];
     if (existing) {
-      // Update display casing if user typed a slightly different capitalization
-      if (existing.username !== name) {
+      const authenticated = this._matchesToken(existing, providedToken);
+      if (authenticated && existing.username !== name) {
         existing.username = name;
         existing.updatedAt = new Date().toISOString();
         await this._persist();
       }
-      return { created: false, player: this._formatPlayer(existing) };
+      return {
+        created: false,
+        token: authenticated ? existing.token : null,
+        player: this._formatPlayer(existing, providedToken)
+      };
     }
 
     const now = new Date().toISOString();
+    const isFirstPlayer = !this.state.hostPlayerId || Object.keys(this.state.players).length === 0;
+    const token = generateToken();
     const cells = generateCard(this.state.words, this.state.gridSize, this.state.freeCenter);
+
     const player = {
       id,
       username: name,
       joinedAt: now,
       updatedAt: now,
       firstBingoAt: null,
+      canEditWords: isFirstPlayer,
+      token,
       cells
     };
+
     this.state.players[id] = player;
+    if (isFirstPlayer) {
+      this.state.hostPlayerId = id;
+    }
     this.state.updatedAt = now;
     await this._persist();
 
-    return { created: true, player: this._formatPlayer(player) };
+    return {
+      created: true,
+      token,
+      player: this._formatPlayer(player, token)
+    };
+  }
+
+  async setPlayerEditorPermission(targetPlayerId, canEditWords) {
+    const player = this.state.players[targetPlayerId];
+    if (!player) {
+      const err = new Error('Spieler wurde nicht gefunden.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (player.id === this.state.hostPlayerId && !canEditWords) {
+      const err = new Error('Dem Host können die Bearbeitungsrechte nicht entzogen werden.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    player.canEditWords = Boolean(canEditWords);
+    const now = new Date().toISOString();
+    player.updatedAt = now;
+    this.state.updatedAt = now;
+    await this._persist();
+
+    return this._formatPlayer(player);
   }
 
   async toggleCell(playerId, index) {
@@ -275,6 +392,23 @@ class BingoStore {
       throw err;
     }
     delete this.state.players[playerId];
+
+    // If the host was removed, promote the earliest remaining editor or earliest remaining player
+    if (this.state.hostPlayerId === playerId) {
+      const remaining = Object.values(this.state.players).sort((a, b) => {
+        if (Boolean(b.canEditWords) !== Boolean(a.canEditWords)) {
+          return b.canEditWords ? 1 : -1;
+        }
+        return a.joinedAt.localeCompare(b.joinedAt);
+      });
+      if (remaining.length > 0) {
+        this.state.hostPlayerId = remaining[0].id;
+        remaining[0].canEditWords = true;
+      } else {
+        this.state.hostPlayerId = null;
+      }
+    }
+
     this.state.updatedAt = new Date().toISOString();
     await this._persist();
     return true;

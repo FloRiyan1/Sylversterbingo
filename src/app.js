@@ -61,6 +61,17 @@ function readJsonBody(req) {
   });
 }
 
+function getPlayerToken(req, body = null) {
+  const headerToken = req.headers['x-player-token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  if (body && typeof body.token === 'string' && body.token.trim()) {
+    return body.token.trim();
+  }
+  return '';
+}
+
 function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) {
   const sseClients = new Set();
 
@@ -75,15 +86,27 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
     }
   }
 
-  function isSettingsProtected() {
+  function hasAdminPasswordConfigured() {
     return Boolean(adminPassword && adminPassword.trim().length > 0);
   }
 
-  function checkAdminAuth(req, body) {
-    if (!isSettingsProtected()) return true;
+  function matchesAdminPassword(req, body) {
+    if (!hasAdminPasswordConfigured()) return false;
     const headerPin = req.headers['x-admin-password'] || '';
     const provided = typeof headerPin === 'string' && headerPin ? headerPin : (body && body.adminPassword) || '';
     return provided === adminPassword;
+  }
+
+  function canEditWords(req, body) {
+    if (matchesAdminPassword(req, body)) return true;
+    const token = getPlayerToken(req, body);
+    return store.canTokenEditWords(token);
+  }
+
+  function isHostRequest(req, body) {
+    if (matchesAdminPassword(req, body)) return true;
+    const token = getPlayerToken(req, body);
+    return store.isTokenHost(token);
   }
 
   async function serveStatic(res, pathname) {
@@ -158,8 +181,9 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
       if (method === 'GET' && pathname === '/api/state') {
         const rawUser = url.searchParams.get('user');
         const playerId = rawUser ? usernameToId(rawUser) : null;
-        const state = store.getPublicState(playerId);
-        state.settingsProtected = isSettingsProtected();
+        const token = getPlayerToken(req);
+        const state = store.getPublicState(playerId, token);
+        state.settingsProtected = hasAdminPasswordConfigured();
         state.defaultWords = DEFAULT_WORDS;
         sendJson(res, 200, state);
         return;
@@ -168,27 +192,33 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
       // Join or resume player by username
       if (method === 'POST' && pathname === '/api/players/join') {
         const body = await readJsonBody(req);
-        const result = await store.joinPlayer(body.username);
-        const publicState = store.getPublicState(result.player.id);
-        publicState.settingsProtected = isSettingsProtected();
+        const providedToken = getPlayerToken(req, body);
+        const result = await store.joinPlayer(body.username, providedToken);
+        const activeToken = result.token || providedToken;
+        const publicState = store.getPublicState(result.player.id, activeToken);
+        publicState.settingsProtected = hasAdminPasswordConfigured();
+
         if (result.created) {
           broadcast('state', {
             reason: 'player_joined',
             username: result.player.username,
+            hostPlayerId: publicState.hostPlayerId,
+            hostUsername: publicState.hostUsername,
             leaderboard: publicState.leaderboard,
             playerCount: publicState.playerCount
           });
         }
         sendJson(res, result.created ? 201 : 200, {
           created: result.created,
+          token: result.token,
           player: result.player,
           state: publicState
         });
         return;
       }
 
-      // Player-specific routes: /api/players/:id(/toggle|/shuffle)?
-      const playerMatch = pathname.match(/^\/api\/players\/([^/]+)(?:\/(toggle|shuffle))?$/);
+      // Player-specific routes: /api/players/:id(/toggle|/shuffle|/editor)?
+      const playerMatch = pathname.match(/^\/api\/players\/([^/]+)(?:\/(toggle|shuffle|editor))?$/);
       if (playerMatch) {
         const rawId = decodeURIComponent(playerMatch[1]);
         const playerId = usernameToId(rawId);
@@ -206,28 +236,30 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
 
         if (method === 'POST' && action === 'toggle') {
           const body = await readJsonBody(req);
+          const token = getPlayerToken(req, body);
           const result = await store.toggleCell(playerId, Number(body.index));
+          const refreshedPlayer = store.getPlayer(playerId, token);
           const leaderboard = store.getLeaderboard();
 
           broadcast('state', {
             reason: 'cell_toggled',
-            playerId: result.player.id,
-            username: result.player.username,
+            playerId: refreshedPlayer.id,
+            username: refreshedPlayer.username,
             leaderboard,
             playerCount: leaderboard.length
           });
 
           if (result.newBingo || result.newFullHouse) {
             broadcast('bingo', {
-              playerId: result.player.id,
-              username: result.player.username,
-              bingoCount: result.player.stats.bingoCount,
+              playerId: refreshedPlayer.id,
+              username: refreshedPlayer.username,
+              bingoCount: refreshedPlayer.stats.bingoCount,
               fullHouse: result.newFullHouse
             });
           }
 
           sendJson(res, 200, {
-            player: result.player,
+            player: refreshedPlayer,
             newBingo: result.newBingo,
             newFullHouse: result.newFullHouse,
             leaderboard
@@ -236,7 +268,9 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
         }
 
         if (method === 'POST' && action === 'shuffle') {
-          const player = await store.shufflePlayerBoard(playerId);
+          const token = getPlayerToken(req);
+          await store.shufflePlayerBoard(playerId);
+          const player = store.getPlayer(playerId, token);
           const leaderboard = store.getLeaderboard();
           broadcast('state', {
             reason: 'player_shuffled',
@@ -249,25 +283,58 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
           return;
         }
 
-        if (method === 'DELETE' && !action) {
-          await store.deletePlayer(playerId);
+        if (method === 'POST' && action === 'editor') {
+          const body = await readJsonBody(req);
+          if (!isHostRequest(req, body)) {
+            sendJson(res, 403, {
+              error: 'Nur der Host (erster Login) darf andere Spieler zum Bearbeiten freischalten.'
+            });
+            return;
+          }
+          const updated = await store.setPlayerEditorPermission(playerId, Boolean(body.canEditWords));
           const leaderboard = store.getLeaderboard();
+          broadcast('permissions_updated', {
+            playerId: updated.id,
+            username: updated.username,
+            canEditWords: updated.canEditWords,
+            leaderboard
+          });
+          sendJson(res, 200, { player: updated, leaderboard });
+          return;
+        }
+
+        if (method === 'DELETE' && !action) {
+          const token = getPlayerToken(req);
+          const caller = store.findPlayerByToken(token);
+          const allowed = isHostRequest(req) || (caller && caller.id === playerId);
+          if (!allowed) {
+            sendJson(res, 403, {
+              error: 'Nur der Host darf andere Spieler aus der Runde entfernen.'
+            });
+            return;
+          }
+          await store.deletePlayer(playerId);
+          const state = store.getPublicState();
           broadcast('state', {
             reason: 'player_removed',
             playerId,
-            leaderboard,
-            playerCount: leaderboard.length
+            hostPlayerId: state.hostPlayerId,
+            hostUsername: state.hostUsername,
+            leaderboard: state.leaderboard,
+            playerCount: state.playerCount
           });
-          sendJson(res, 200, { deleted: true, leaderboard });
+          sendJson(res, 200, { deleted: true, leaderboard: state.leaderboard });
           return;
         }
       }
 
-      // Update custom words & game settings
+      // Update custom words & game settings (Host or unlocked Editor only)
       if (method === 'PUT' && pathname === '/api/words') {
         const body = await readJsonBody(req);
-        if (!checkAdminAuth(req, body)) {
-          sendJson(res, 403, { error: 'Falsches Host-Passwort für Einstellungen.' });
+        if (!canEditWords(req, body)) {
+          sendJson(res, 403, {
+            error: 'Nur der Host (erster Login) oder freigeschaltete Spieler dürfen die Wörter bearbeiten.'
+          });
           return;
         }
         const result = await store.updateSettings({
@@ -276,7 +343,7 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
           freeCenter: body.freeCenter,
           resetRound: body.resetRound
         });
-        result.state.settingsProtected = isSettingsProtected();
+        result.state.settingsProtected = hasAdminPasswordConfigured();
         broadcast('words_updated', {
           roundReset: result.roundReset,
           round: result.state.round,
@@ -289,15 +356,17 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
         return;
       }
 
-      // Reset round (new cards for everyone)
+      // Reset round (new cards for everyone — Host or unlocked Editor only)
       if (method === 'POST' && pathname === '/api/round/reset') {
         const body = await readJsonBody(req);
-        if (!checkAdminAuth(req, body)) {
-          sendJson(res, 403, { error: 'Falsches Host-Passwort für Einstellungen.' });
+        if (!canEditWords(req, body)) {
+          sendJson(res, 403, {
+            error: 'Nur der Host oder freigeschaltete Spieler dürfen eine neue Runde starten.'
+          });
           return;
         }
         const state = await store.resetRound();
-        state.settingsProtected = isSettingsProtected();
+        state.settingsProtected = hasAdminPasswordConfigured();
         broadcast('round_reset', {
           round: state.round,
           leaderboard: state.leaderboard
