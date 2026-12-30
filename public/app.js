@@ -438,8 +438,8 @@
       el.joinHostHint.textContent = '👑 Du bist der erste Login! Mit deinem Benutzernamen wirst du automatisch Host und kannst Wörter definieren sowie andere Spieler freischalten.';
     }
 
-    const canEdit = Boolean(state.permissions && state.permissions.canEditWords);
-    const isHost = Boolean(state.permissions && state.permissions.isHost);
+    const canEdit = Boolean(state.player && state.permissions && state.permissions.canEditWords);
+    const isHost = Boolean(state.player && state.permissions && state.permissions.isHost);
 
     el.btnOpenWords.classList.toggle('hidden', !canEdit);
     el.btnManageEditors.classList.toggle('hidden', !isHost);
@@ -537,8 +537,8 @@
   }
 
   function openWordsDialog() {
-    if (!state.permissions.canEditWords) {
-      showToast('🔒 Nur der Host oder freigeschaltete Spieler dürfen die Wörter bearbeiten.');
+    if (!state.player || !state.permissions.canEditWords) {
+      showToast('🔒 Bitte zuerst mit Benutzernamen anmelden. Nur der Host oder freigeschaltete Spieler dürfen die Wörter bearbeiten.');
       return;
     }
     el.wordsError.hidden = true;

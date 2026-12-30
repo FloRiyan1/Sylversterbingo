@@ -132,7 +132,7 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
       const data = await fs.readFile(fullPath);
       res.writeHead(200, {
         'Content-Type': contentType,
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300'
+        'Cache-Control': 'no-cache'
       });
       res.end(data);
     } catch (err) {

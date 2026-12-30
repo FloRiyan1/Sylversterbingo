@@ -154,6 +154,21 @@ test('HTTP API enforces first-login Host permissions and Host unlocking other pl
   const { server, baseUrl } = await startTestServer(handler);
 
   try {
+    // 0. Before any login, words cannot be edited and welcome HTML hides edit buttons
+    const homeRes = await fetch(`${baseUrl}/`);
+    assert.equal(homeRes.status, 200);
+    const homeHtml = await homeRes.text();
+    assert.match(homeHtml, /id="btn-open-words"[^>]*hidden/);
+    assert.doesNotMatch(homeHtml, /btn-welcome-words|btn-switch-player|btn-toggle-sound/);
+
+    const preLoginWords = Array.from({ length: 12 }, (_, i) => `Vor Login ${i + 1}`);
+    const preLoginEdit = await fetch(`${baseUrl}/api/words`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ words: preLoginWords, gridSize: 3, freeCenter: true })
+    });
+    assert.equal(preLoginEdit.status, 403);
+
     // 1. First login: Anna becomes Host
     const joinAnna = await fetch(`${baseUrl}/api/players/join`, {
       method: 'POST',
