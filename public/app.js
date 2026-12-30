@@ -23,8 +23,7 @@
     },
     mobileTab: 'board',
     inspectedPlayer: null,
-    editorWords: [],
-    editorMode: 'table'
+    editorWords: []
   };
 
   let eventSource = null;
@@ -145,11 +144,9 @@
     quickWordInput: document.getElementById('quick-word-input'),
     btnQuickAdd: document.getElementById('btn-quick-add'),
     wordsCounter: document.getElementById('words-counter'),
-    btnToggleWordsMode: document.getElementById('btn-toggle-words-mode'),
     wordsTableWrap: document.getElementById('words-table-wrap'),
     wordsTableBody: document.getElementById('words-table-body'),
     wordsTableEmpty: document.getElementById('words-table-empty'),
-    wordsTextarea: document.getElementById('words-textarea'),
     btnLoadDefaults: document.getElementById('btn-load-defaults'),
     btnClearWords: document.getElementById('btn-clear-words'),
     btnExportWords: document.getElementById('btn-export-words'),
@@ -812,11 +809,8 @@
     renderLeaderboard();
   }
 
-  // Word Editor Sync (Structured Table + Optional Bulk Text Mode)
+  // Word Editor Sync (Structured Interactive Table)
   function getUniqueEditorWords() {
-    if (state.editorMode === 'text') {
-      return parseTextareaWords(el.wordsTextarea.value);
-    }
     return parseTextareaWords(state.editorWords.join('\n'));
   }
 
@@ -882,21 +876,6 @@
     });
   }
 
-  function setWordsEditorMode(mode) {
-    const nextMode = mode === 'text' ? 'text' : 'table';
-    if (nextMode === 'text' && state.editorMode !== 'text') {
-      el.wordsTextarea.value = parseTextareaWords(state.editorWords.join('\n')).join('\n');
-    } else if (nextMode === 'table' && state.editorMode !== 'table') {
-      state.editorWords = parseTextareaWords(el.wordsTextarea.value);
-      renderWordsTable();
-    }
-    state.editorMode = nextMode;
-    el.wordsTableWrap.classList.toggle('hidden', nextMode !== 'table');
-    el.wordsTextarea.classList.toggle('hidden', nextMode !== 'text');
-    el.btnToggleWordsMode.textContent = nextMode === 'table' ? '📝 Text-Ansicht' : '📋 Tabellen-Ansicht';
-    updateWordsEditorValidation();
-  }
-
   function updateWordsEditorValidation() {
     const gridSize = Number(el.gridSizeSelect.value);
     const isOdd = gridSize % 2 === 1;
@@ -926,11 +905,6 @@
     el.gridSizeSelect.value = String(state.gridSize);
     el.freeCenterCheckbox.checked = Boolean(state.freeCenter);
     state.editorWords = state.words.slice();
-    state.editorMode = 'table';
-    el.wordsTextarea.value = state.words.join('\n');
-    el.wordsTableWrap.classList.remove('hidden');
-    el.wordsTextarea.classList.add('hidden');
-    el.btnToggleWordsMode.textContent = '📝 Text-Ansicht';
     renderWordsTable();
     el.resetRoundCheckbox.checked = true;
     el.adminPasswordInput.value = '';
@@ -1510,11 +1484,7 @@
     // Word Editor interactions
     el.gridSizeSelect.addEventListener('change', updateWordsEditorValidation);
     el.freeCenterCheckbox.addEventListener('change', updateWordsEditorValidation);
-    el.wordsTextarea.addEventListener('input', updateWordsEditorValidation);
     el.wordsForm.addEventListener('submit', handleSaveWords);
-    el.btnToggleWordsMode.addEventListener('click', () => {
-      setWordsEditorMode(state.editorMode === 'table' ? 'text' : 'table');
-    });
 
     const appendQuickWord = () => {
       el.wordsError.hidden = true;
@@ -1525,14 +1495,10 @@
       if (exists) {
         el.wordsError.textContent = `„${value}“ ist bereits in der Wortliste enthalten.`;
         el.wordsError.hidden = false;
-      } else if (state.editorMode === 'table') {
+      } else {
         state.editorWords.push(value);
         renderWordsTable();
         el.wordsTableWrap.scrollTop = el.wordsTableWrap.scrollHeight;
-        updateWordsEditorValidation();
-      } else {
-        const prefix = el.wordsTextarea.value.trim();
-        el.wordsTextarea.value = prefix ? `${prefix}\n${value}` : value;
         updateWordsEditorValidation();
       }
       el.quickWordInput.value = '';
@@ -1550,21 +1516,15 @@
     el.btnLoadDefaults.addEventListener('click', () => {
       if (state.defaultWords.length > 0) {
         state.editorWords = state.defaultWords.slice();
-        el.wordsTextarea.value = state.defaultWords.join('\n');
-        if (state.editorMode === 'table') renderWordsTable();
+        renderWordsTable();
         updateWordsEditorValidation();
       }
     });
 
     el.btnClearWords.addEventListener('click', () => {
       state.editorWords = [];
-      el.wordsTextarea.value = '';
-      if (state.editorMode === 'table') {
-        renderWordsTable();
-        el.quickWordInput.focus();
-      } else {
-        el.wordsTextarea.focus();
-      }
+      renderWordsTable();
+      el.quickWordInput.focus();
       updateWordsEditorValidation();
     });
 
@@ -1615,8 +1575,7 @@
           importedWords = parseTextareaWords(text);
         }
         state.editorWords = parseTextareaWords(importedWords.join('\n'));
-        el.wordsTextarea.value = state.editorWords.join('\n');
-        if (state.editorMode === 'table') renderWordsTable();
+        renderWordsTable();
         updateWordsEditorValidation();
         showToast('⬆️ Wortliste erfolgreich importiert.');
       } catch {
