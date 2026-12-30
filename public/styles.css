@@ -497,17 +497,6 @@ textarea {
   gap: 0.5rem;
 }
 
-.host-hint-box {
-  margin: 1.25rem 0 0;
-  padding: 0.72rem 0.95rem;
-  border-radius: var(--radius-sm);
-  background: rgba(251, 191, 36, 0.09);
-  border: 1px solid rgba(251, 191, 36, 0.28);
-  color: var(--gold-100);
-  font-size: 0.85rem;
-  text-align: start;
-}
-
 .editors-list {
   list-style: none;
   margin: 0;

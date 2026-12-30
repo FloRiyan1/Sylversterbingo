@@ -101,7 +101,6 @@
     joinForm: document.getElementById('join-form'),
     usernameInput: document.getElementById('username-input'),
     joinError: document.getElementById('join-error'),
-    joinHostHint: document.getElementById('join-host-hint'),
     joinWordSummary: document.getElementById('join-word-summary'),
 
     gameSection: document.getElementById('game-section'),
@@ -598,12 +597,6 @@
   function renderAll() {
     el.roundBadge.textContent = `Runde ${state.round}`;
     el.joinWordSummary.textContent = `${state.words.length} Wörter im Pool · ${state.gridSize}×${state.gridSize} Spielfeld`;
-
-    if (state.hostUsername) {
-      el.joinHostHint.textContent = `👑 Host dieser Runde: ${state.hostUsername} — nur der Host und von ihm freigeschaltete Spieler können die Wörter bearbeiten.`;
-    } else {
-      el.joinHostHint.textContent = '👑 Du bist der erste Login! Mit deinem Benutzernamen wirst du automatisch Host und kannst Wörter definieren sowie andere Spieler freischalten.';
-    }
 
     const canEdit = Boolean(state.player && state.permissions && state.permissions.canEditWords);
     const isHost = Boolean(state.player && state.permissions && state.permissions.isHost);
