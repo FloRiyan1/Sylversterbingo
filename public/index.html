@@ -2,8 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#070b18" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Silvester-Bingo" />
   <title>Silvester-Bingo ✨</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/styles.css" />
@@ -30,12 +33,12 @@
       </div>
 
       <div class="top-actions">
-        <button id="btn-open-words" type="button" class="btn btn-gold hidden">
+        <button id="btn-open-words" type="button" class="btn btn-gold desktop-only hidden">
           <span aria-hidden="true">✏️</span>
           <span>Wörter bearbeiten</span>
         </button>
 
-        <button id="btn-manage-editors" type="button" class="btn btn-ghost hidden">
+        <button id="btn-manage-editors" type="button" class="btn btn-ghost desktop-only hidden">
           <span aria-hidden="true">🔑</span>
           <span>Freigaben</span>
         </button>
@@ -90,7 +93,7 @@
       </section>
 
       <!-- Active Game Workspace -->
-      <section id="game-section" class="game-layout hidden">
+      <section id="game-section" class="game-layout hidden" data-mobile-tab="board">
         <div class="board-column">
           <div class="glass-card player-toolbar">
             <div class="player-identity">
@@ -129,6 +132,7 @@
           <div class="glass-card board-card">
             <div id="bingo-header" class="bingo-header" aria-hidden="true"></div>
             <div id="bingo-grid" class="bingo-grid" role="group" aria-label="Dein Silvester-Bingo-Spielfeld"></div>
+            <p id="last-tile-feedback" class="last-tile-feedback" aria-live="polite" hidden></p>
           </div>
         </div>
 
@@ -159,6 +163,27 @@
       <span>✨ Silvester-Bingo · Beliebig viele Spieler · Eigene Wörter jederzeit anpassbar</span>
     </footer>
   </div>
+
+  <!-- Mobile Bottom Navigation Bar (thumb-friendly smartphone navigation) -->
+  <nav id="mobile-nav" class="mobile-nav hidden" aria-label="Mobile Navigation">
+    <button id="nav-tab-board" type="button" class="mobile-nav-btn is-active" aria-current="page">
+      <span class="mobile-nav-icon" aria-hidden="true">🎯</span>
+      <span class="mobile-nav-label">Karte</span>
+    </button>
+    <button id="nav-tab-leaderboard" type="button" class="mobile-nav-btn">
+      <span class="mobile-nav-icon" aria-hidden="true">🏆</span>
+      <span class="mobile-nav-label">Rangliste</span>
+      <span id="nav-player-count" class="mobile-nav-badge">0</span>
+    </button>
+    <button id="nav-open-words" type="button" class="mobile-nav-btn hidden">
+      <span class="mobile-nav-icon" aria-hidden="true">✏️</span>
+      <span class="mobile-nav-label">Wörter</span>
+    </button>
+    <button id="nav-manage-editors" type="button" class="mobile-nav-btn hidden">
+      <span class="mobile-nav-icon" aria-hidden="true">🔑</span>
+      <span class="mobile-nav-label">Freigaben</span>
+    </button>
+  </nav>
 
   <!-- Native Modal Dialog: Word List & Game Settings -->
   <dialog id="words-dialog" class="modal-dialog modal-wide" closedby="any" aria-labelledby="words-dialog-title">

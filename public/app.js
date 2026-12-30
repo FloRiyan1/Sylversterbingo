@@ -20,6 +20,7 @@
       isHost: false,
       canEditWords: false
     },
+    mobileTab: 'board',
     inspectedPlayer: null
   };
 
@@ -91,9 +92,17 @@
     bingoBannerDesc: document.getElementById('bingo-banner-desc'),
     bingoHeader: document.getElementById('bingo-header'),
     bingoGrid: document.getElementById('bingo-grid'),
+    lastTileFeedback: document.getElementById('last-tile-feedback'),
     leaderboardSubtitle: document.getElementById('leaderboard-subtitle'),
     leaderboardList: document.getElementById('leaderboard-list'),
     btnNewRound: document.getElementById('btn-new-round'),
+
+    mobileNav: document.getElementById('mobile-nav'),
+    navTabBoard: document.getElementById('nav-tab-board'),
+    navTabLeaderboard: document.getElementById('nav-tab-leaderboard'),
+    navPlayerCount: document.getElementById('nav-player-count'),
+    navOpenWords: document.getElementById('nav-open-words'),
+    navManageEditors: document.getElementById('nav-manage-editors'),
 
     wordsDialog: document.getElementById('words-dialog'),
     wordsForm: document.getElementById('words-form'),
@@ -306,6 +315,9 @@
     el.leaderboardSubtitle.textContent = count === 1
       ? '1 Spieler dabei'
       : `${count} Spieler dabei`;
+    if (el.navPlayerCount) {
+      el.navPlayerCount.textContent = String(count);
+    }
 
     el.leaderboardList.innerHTML = '';
 
@@ -428,6 +440,23 @@
     }
   }
 
+  function setMobileTab(tab) {
+    state.mobileTab = tab === 'leaderboard' ? 'leaderboard' : 'board';
+    el.gameSection.dataset.mobileTab = state.mobileTab;
+
+    const isBoard = state.mobileTab === 'board';
+    el.navTabBoard.classList.toggle('is-active', isBoard);
+    el.navTabLeaderboard.classList.toggle('is-active', !isBoard);
+    if (isBoard) {
+      el.navTabBoard.setAttribute('aria-current', 'page');
+      el.navTabLeaderboard.removeAttribute('aria-current');
+    } else {
+      el.navTabLeaderboard.setAttribute('aria-current', 'page');
+      el.navTabBoard.removeAttribute('aria-current');
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
   function renderAll() {
     el.roundBadge.textContent = `Runde ${state.round}`;
     el.joinWordSummary.textContent = `${state.words.length} Wörter im Pool · ${state.gridSize}×${state.gridSize} Spielfeld`;
@@ -444,6 +473,8 @@
     el.btnOpenWords.classList.toggle('hidden', !canEdit);
     el.btnManageEditors.classList.toggle('hidden', !isHost);
     el.btnNewRound.classList.toggle('hidden', !canEdit);
+    el.navOpenWords.classList.toggle('hidden', !canEdit);
+    el.navManageEditors.classList.toggle('hidden', !isHost);
 
     if (el.editorsDialog.open) {
       if (isHost) {
@@ -460,11 +491,15 @@
     if (!state.player) {
       el.joinSection.classList.remove('hidden');
       el.gameSection.classList.add('hidden');
+      el.mobileNav.classList.add('hidden');
+      document.body.classList.remove('has-mobile-nav');
       return;
     }
 
     el.joinSection.classList.add('hidden');
     el.gameSection.classList.remove('hidden');
+    el.mobileNav.classList.remove('hidden');
+    document.body.classList.add('has-mobile-nav');
 
     const p = state.player;
     const stats = p.stats;
@@ -744,6 +779,14 @@
       state.leaderboard = data.leaderboard;
       renderAll();
 
+      const toggledCell = state.player.cells[index];
+      if (toggledCell && el.lastTileFeedback) {
+        el.lastTileFeedback.textContent = toggledCell.checked
+          ? `✨ „${toggledCell.text}“ abgehakt`
+          : `↩️ „${toggledCell.text}“ abgewählt`;
+        el.lastTileFeedback.hidden = false;
+      }
+
       if (data.newFullHouse || data.newBingo) {
         if (window.SilvesterFireworks) window.SilvesterFireworks.celebrate();
         showToast(
@@ -994,6 +1037,10 @@
 
     el.btnOpenWords.addEventListener('click', openWordsDialog);
     el.btnManageEditors.addEventListener('click', openEditorsDialog);
+    el.navTabBoard.addEventListener('click', () => setMobileTab('board'));
+    el.navTabLeaderboard.addEventListener('click', () => setMobileTab('leaderboard'));
+    el.navOpenWords.addEventListener('click', openWordsDialog);
+    el.navManageEditors.addEventListener('click', openEditorsDialog);
     el.btnShuffleMine.addEventListener('click', handleShuffleMyBoard);
     el.btnNewRound.addEventListener('click', handleNewRound);
     el.btnDeleteInspected.addEventListener('click', handleDeleteInspectedPlayer);
