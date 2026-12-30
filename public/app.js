@@ -3,6 +3,7 @@
 (function initSilvesterBingoApp() {
   const STORAGE_KEY_USER = 'silvester_bingo_username';
   const STORAGE_KEY_TOKENS = 'silvester_bingo_tokens';
+  const STORAGE_KEY_HOST_PW = 'silvester_bingo_host_password';
 
   const state = {
     round: 1,
@@ -86,8 +87,13 @@
     return getStoredTokenForUsername(savedName);
   }
 
+  function getSavedHostPassword() {
+    return storageGet(STORAGE_KEY_HOST_PW) || '';
+  }
+
   // DOM References
   const el = {
+    brandTitle: document.getElementById('brand-title'),
     roundBadge: document.getElementById('round-badge'),
     countdownLabel: document.getElementById('countdown-label'),
     countdownValue: document.getElementById('countdown-value'),
@@ -170,7 +176,15 @@
     tilePeekCard: document.getElementById('tile-peek-card'),
     tilePeekStamp: document.getElementById('tile-peek-stamp'),
     tilePeekText: document.getElementById('tile-peek-text'),
-    tilePeekStatus: document.getElementById('tile-peek-status')
+    tilePeekStatus: document.getElementById('tile-peek-status'),
+
+    hostLoginDialog: document.getElementById('host-login-dialog'),
+    hostLoginForm: document.getElementById('host-login-form'),
+    hostLoginUnlockView: document.getElementById('host-login-unlock-view'),
+    hostLoginActiveView: document.getElementById('host-login-active-view'),
+    hostLoginPassword: document.getElementById('host-login-password'),
+    hostLoginError: document.getElementById('host-login-error'),
+    btnHostLogout: document.getElementById('btn-host-logout')
   };
 
   // Fallback for light-dismiss on browsers lacking HTMLDialogElement.closedBy
@@ -191,16 +205,20 @@
     }
   }
 
-  // API Helper (automatically attaches X-Player-Token if available)
+  // API Helper (automatically attaches X-Player-Token and verified X-Admin-Password)
   async function api(path, options = {}, explicitToken = null) {
     const relativePath = path.startsWith('/') ? path.slice(1) : path;
     const token = explicitToken !== null ? explicitToken : getActiveToken();
+    const hostPassword = getSavedHostPassword();
     const headers = {
       'Content-Type': 'application/json',
       ...(options.headers || {})
     };
     if (token) {
       headers['X-Player-Token'] = token;
+    }
+    if (hostPassword && !headers['X-Admin-Password']) {
+      headers['X-Admin-Password'] = hostPassword;
     }
 
     const res = await fetch(relativePath, {
@@ -623,7 +641,12 @@
   }
 
   function renderEditorsList() {
-    const others = state.leaderboard.filter((p) => !p.isHost);
+    const others = state.leaderboard.filter((p) => {
+      if (state.settingsProtected) {
+        return !state.player || p.id !== state.player.id;
+      }
+      return !p.isHost;
+    });
     el.editorsList.innerHTML = '';
 
     if (others.length === 0) {
@@ -807,7 +830,7 @@
     const isHost = Boolean(state.permissions && state.permissions.isHost);
     const isSelf = Boolean(state.player && state.player.id === p.id);
 
-    if (isHost && !p.isHost) {
+    if (isHost && (state.settingsProtected ? !isSelf : !p.isHost)) {
       el.btnToggleInspectedEditor.classList.remove('hidden');
       el.btnToggleInspectedEditor.className = p.canEditWords ? 'btn btn-danger-ghost' : 'btn btn-gold';
       el.btnToggleInspectedEditor.textContent = p.canEditWords
@@ -864,6 +887,42 @@
     });
   }
 
+  function openHostLoginDialog() {
+    if (!state.settingsProtected) return;
+    el.hostLoginError.hidden = true;
+    el.hostLoginPassword.value = '';
+    const alreadyHost = Boolean(state.permissions && state.permissions.isHost);
+    el.hostLoginUnlockView.classList.toggle('hidden', alreadyHost);
+    el.hostLoginActiveView.classList.toggle('hidden', !alreadyHost);
+    el.hostLoginDialog.showModal();
+  }
+
+  async function handleHostLoginSubmit(event) {
+    event.preventDefault();
+    el.hostLoginError.hidden = true;
+    const password = el.hostLoginPassword.value;
+    if (!password) {
+      el.hostLoginError.textContent = 'Bitte gib das Host-Passwort ein.';
+      el.hostLoginError.hidden = false;
+      return;
+    }
+
+    try {
+      await api('/api/host/verify', {
+        method: 'POST',
+        headers: { 'X-Admin-Password': password },
+        body: JSON.stringify({ password })
+      });
+      storageSet(STORAGE_KEY_HOST_PW, password);
+      el.hostLoginDialog.close();
+      await loadState();
+      showToast('✨ Host-Funktionen auf diesem Gerät aktiviert.');
+    } catch (err) {
+      el.hostLoginError.textContent = err.message;
+      el.hostLoginError.hidden = false;
+    }
+  }
+
   function applyPublicState(data) {
     if (data.round !== state.round && el.lastTileFeedback) {
       el.lastTileFeedback.hidden = true;
@@ -883,6 +942,10 @@
     state.leaderboard = data.leaderboard || [];
     state.player = data.player || null;
     state.permissions = data.permissions || { isHost: false, canEditWords: false };
+
+    if (state.settingsProtected && getSavedHostPassword() && !state.permissions.isHost) {
+      storageRemove(STORAGE_KEY_HOST_PW);
+    }
   }
 
   // Server Actions
@@ -1273,6 +1336,33 @@
     window.addEventListener('pointercancel', hideTilePeek);
     window.addEventListener('blur', hideTilePeek);
     window.addEventListener('scroll', hideTilePeek, { passive: true });
+
+    // Stealth Host-Login: 3x tap/click on "Silvester-Bingo" title within 1.2s
+    let titleTapCount = 0;
+    let titleTapTimer = null;
+    if (el.brandTitle) {
+      el.brandTitle.addEventListener('click', () => {
+        if (!state.settingsProtected) return;
+        titleTapCount += 1;
+        window.clearTimeout(titleTapTimer);
+        if (titleTapCount >= 3) {
+          titleTapCount = 0;
+          openHostLoginDialog();
+          return;
+        }
+        titleTapTimer = window.setTimeout(() => {
+          titleTapCount = 0;
+        }, 1200);
+      });
+    }
+
+    el.hostLoginForm.addEventListener('submit', handleHostLoginSubmit);
+    el.btnHostLogout.addEventListener('click', async () => {
+      storageRemove(STORAGE_KEY_HOST_PW);
+      el.hostLoginDialog.close();
+      await loadState();
+      showToast('🔒 Host-Modus auf diesem Gerät beendet.');
+    });
 
     el.btnCelebrate.addEventListener('click', () => {
       if (window.SilvesterFireworks) {

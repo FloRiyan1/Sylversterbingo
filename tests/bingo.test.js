@@ -326,3 +326,78 @@ test('HTTP API enforces first-login Host permissions and Host unlocking other pl
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('HTTP API with ADMIN_PASSWORD requires Host password instead of first-login auto-host', async () => {
+  const { dir, filePath } = await createTempDataFile();
+  const store = new BingoStore(filePath);
+  await store.init();
+  const handler = createApp({ store, adminPassword: '1234' });
+  const { server, baseUrl } = await startTestServer(handler);
+
+  try {
+    // 1. First login does NOT automatically become Host when ADMIN_PASSWORD is configured
+    const joinFirst = await fetch(`${baseUrl}/api/players/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Gast1' })
+    });
+    assert.equal(joinFirst.status, 201);
+    const dataFirst = await joinFirst.json();
+    assert.equal(dataFirst.state.settingsProtected, true);
+    assert.equal(dataFirst.state.permissions.isHost, false);
+    assert.equal(dataFirst.state.permissions.canEditWords, false);
+
+    // 2. /api/host/verify rejects wrong password and accepts 1234
+    const wrongVerify = await fetch(`${baseUrl}/api/host/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: '9999' })
+    });
+    assert.equal(wrongVerify.status, 401);
+
+    const okVerify = await fetch(`${baseUrl}/api/host/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: '1234' })
+    });
+    assert.equal(okVerify.status, 200);
+
+    // 3. GET /api/state with X-Admin-Password grants Host permissions on any device
+    const stateHost = await fetch(`${baseUrl}/api/state?user=Gast1`, {
+      headers: {
+        'X-Player-Token': dataFirst.token,
+        'X-Admin-Password': '1234'
+      }
+    });
+    const hostStateData = await stateHost.json();
+    assert.equal(hostStateData.permissions.isHost, true);
+    assert.equal(hostStateData.permissions.canEditWords, true);
+
+    // 4. Host with password can unlock Gast1 for word editing
+    const unlock = await fetch(`${baseUrl}/api/players/gast1/editor`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Password': '1234'
+      },
+      body: JSON.stringify({ canEditWords: true })
+    });
+    assert.equal(unlock.status, 200);
+
+    // 5. Gast1 can now edit words with their own token (without needing the Host password)
+    const customWords = Array.from({ length: 10 }, (_, i) => `Party Wort ${i + 1}`);
+    const editAsUnlocked = await fetch(`${baseUrl}/api/words`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Player-Token': dataFirst.token
+      },
+      body: JSON.stringify({ words: customWords, gridSize: 3, freeCenter: true, resetRound: true })
+    });
+    assert.equal(editAsUnlocked.status, 200);
+  } finally {
+    handler.closeAllStreams();
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

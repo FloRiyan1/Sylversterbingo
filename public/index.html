@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Silvester-Bingo" />
   <title>Silvester-Bingo ✨</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
@@ -20,7 +20,7 @@
         <span class="brand-emblem" aria-hidden="true">🎆</span>
         <div class="brand-text">
           <div class="brand-title-row">
-            <h1 class="brand-title">Silvester-Bingo</h1>
+            <h1 id="brand-title" class="brand-title">Silvester-Bingo</h1>
             <span id="round-badge" class="pill pill-gold">Runde 1</span>
           </div>
           <p class="brand-subtitle">Gemeinsam ins neue Jahr rätseln &amp; anstoßen</p>
@@ -326,6 +326,39 @@
     </div>
   </dialog>
 
+  <!-- Native Modal Dialog: Stealth Host Password Login (3x tap on title) -->
+  <dialog id="host-login-dialog" class="modal-dialog" closedby="any" aria-labelledby="host-login-title">
+    <div class="modal-header">
+      <h1 id="host-login-title" class="modal-title">Host-Zugang</h1>
+      <button type="button" class="btn-close" data-close-dialog="host-login-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+    <form id="host-login-form" class="modal-body" novalidate>
+      <div id="host-login-unlock-view">
+        <label for="host-login-password" class="field-label">Host-Passwort</label>
+        <input
+          id="host-login-password"
+          type="password"
+          autocomplete="current-password"
+          placeholder="Passwort eingeben …"
+          autofocus
+        />
+        <p id="host-login-error" class="form-error" role="alert" hidden></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="host-login-dialog">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">Freischalten</button>
+        </div>
+      </div>
+
+      <div id="host-login-active-view" class="hidden">
+        <p class="muted">Host-Modus ist auf diesem Gerät aktiv.</p>
+        <div class="modal-footer">
+          <button id="btn-host-logout" type="button" class="btn btn-danger-ghost">Host-Modus beenden</button>
+          <button type="button" class="btn btn-primary" data-close-dialog="host-login-dialog">Schließen</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Hold-to-Peek Floating Enlarged Tile (Top-Layer via manual popover) -->
   <div id="tile-peek-layer" class="tile-peek-layer" popover="manual" aria-hidden="true">
     <div class="tile-peek-backdrop"></div>
@@ -336,7 +369,7 @@
     </div>
   </div>
 
-  <script src="fireworks.js?v=8" defer></script>
-  <script src="app.js?v=8" defer></script>
+  <script src="fireworks.js?v=9" defer></script>
+  <script src="app.js?v=9" defer></script>
 </body>
 </html>

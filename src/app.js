@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { URL } = require('node:url');
@@ -93,20 +94,46 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
   function matchesAdminPassword(req, body) {
     if (!hasAdminPasswordConfigured()) return false;
     const headerPin = req.headers['x-admin-password'] || '';
-    const provided = typeof headerPin === 'string' && headerPin ? headerPin : (body && body.adminPassword) || '';
-    return provided === adminPassword;
-  }
-
-  function canEditWords(req, body) {
-    if (matchesAdminPassword(req, body)) return true;
-    const token = getPlayerToken(req, body);
-    return store.canTokenEditWords(token);
+    const provided = typeof headerPin === 'string' && headerPin
+      ? headerPin
+      : (body && typeof body.adminPassword === 'string' ? body.adminPassword : (body && typeof body.password === 'string' ? body.password : ''));
+    if (!provided) return false;
+    const a = Buffer.from(adminPassword, 'utf8');
+    const b = Buffer.from(provided, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
   }
 
   function isHostRequest(req, body) {
-    if (matchesAdminPassword(req, body)) return true;
+    if (hasAdminPasswordConfigured()) {
+      return matchesAdminPassword(req, body);
+    }
     const token = getPlayerToken(req, body);
     return store.isTokenHost(token);
+  }
+
+  function canEditWords(req, body) {
+    if (isHostRequest(req, body)) return true;
+    const token = getPlayerToken(req, body);
+    if (hasAdminPasswordConfigured()) {
+      const player = store.findPlayerByToken(token);
+      return Boolean(player && player.canEditWords);
+    }
+    return store.canTokenEditWords(token);
+  }
+
+  function applyRequestPermissions(req, state) {
+    const adminConfigured = hasAdminPasswordConfigured();
+    state.settingsProtected = adminConfigured;
+    if (adminConfigured) {
+      const adminOk = matchesAdminPassword(req);
+      const unlockedEditor = Boolean(state.player && state.player.authenticated && state.player.canEditWords);
+      state.permissions = {
+        isHost: adminOk,
+        canEditWords: adminOk || unlockedEditor
+      };
+    }
+    return state;
   }
 
   async function serveStatic(res, rawPathname) {
@@ -193,13 +220,28 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
         return;
       }
 
+      // Verify Host password (for multi-device Host unlock)
+      if (method === 'POST' && pathname === '/api/host/verify') {
+        const body = await readJsonBody(req);
+        if (!hasAdminPasswordConfigured()) {
+          sendJson(res, 400, { error: 'Kein Host-Passwort auf dem Server konfiguriert.' });
+          return;
+        }
+        if (!matchesAdminPassword(req, body)) {
+          sendJson(res, 401, { error: 'Falsches Host-Passwort.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, isHost: true });
+        return;
+      }
+
       // Health / State
       if (method === 'GET' && pathname === '/api/state') {
         const rawUser = url.searchParams.get('user');
         const playerId = rawUser ? usernameToId(rawUser) : null;
         const token = getPlayerToken(req);
         const state = store.getPublicState(playerId, token);
-        state.settingsProtected = hasAdminPasswordConfigured();
+        applyRequestPermissions(req, state);
         state.defaultWords = DEFAULT_WORDS;
         sendJson(res, 200, state);
         return;
@@ -209,10 +251,12 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
       if (method === 'POST' && pathname === '/api/players/join') {
         const body = await readJsonBody(req);
         const providedToken = getPlayerToken(req, body);
-        const result = await store.joinPlayer(body.username, providedToken);
+        const result = await store.joinPlayer(body.username, providedToken, {
+          autoAssignHost: !hasAdminPasswordConfigured()
+        });
         const activeToken = result.token || providedToken;
         const publicState = store.getPublicState(result.player.id, activeToken);
-        publicState.settingsProtected = hasAdminPasswordConfigured();
+        applyRequestPermissions(req, publicState);
 
         if (result.created) {
           broadcast('state', {

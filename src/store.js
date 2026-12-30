@@ -245,7 +245,7 @@ class BingoStore {
     return player.id === this.state.hostPlayerId;
   }
 
-  async joinPlayer(rawUsername, providedToken = null) {
+  async joinPlayer(rawUsername, providedToken = null, { autoAssignHost = true } = {}) {
     const validated = validateUsername(rawUsername);
     if (!validated.ok) {
       const err = new Error(validated.error);
@@ -270,7 +270,8 @@ class BingoStore {
     }
 
     const now = new Date().toISOString();
-    const isFirstPlayer = !this.state.hostPlayerId || Object.keys(this.state.players).length === 0;
+    const isFirstPlayer =
+      autoAssignHost && (!this.state.hostPlayerId || Object.keys(this.state.players).length === 0);
     const token = generateToken();
     const cells = generateCard(this.state.words, this.state.gridSize, this.state.freeCenter);
 
