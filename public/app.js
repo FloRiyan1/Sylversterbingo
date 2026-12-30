@@ -587,13 +587,7 @@
 
       nameWrap.append(rankEl, nameEl);
 
-      if (entry.isHost) {
-        const hostTag = document.createElement('span');
-        hostTag.className = 'role-tag';
-        hostTag.title = 'Host (darf Wörter bearbeiten & Spieler freischalten)';
-        hostTag.textContent = '👑';
-        nameWrap.appendChild(hostTag);
-      } else if (entry.canEditWords) {
+      if (!entry.isHost && entry.canEditWords) {
         const editTag = document.createElement('span');
         editTag.className = 'role-tag';
         editTag.title = 'Darf Wörter bearbeiten';
@@ -730,17 +724,9 @@
     el.playerHeading.textContent = p.username;
     el.statChecked.textContent = `${stats.checkedCount} / ${stats.totalCells} abgehakt`;
 
-    if (isHost) {
-      el.statRole.className = 'pill pill-gold';
-      el.statRole.textContent = '👑 Host';
-      el.statRole.classList.remove('hidden');
-    } else if (canEdit) {
+    if (!isHost && canEdit) {
       el.statRole.className = 'pill pill-emerald';
       el.statRole.textContent = '✏️ Darf Wörter bearbeiten';
-      el.statRole.classList.remove('hidden');
-    } else if ((p.isHost || p.canEditWords) && !p.authenticated) {
-      el.statRole.className = 'pill pill-subtle';
-      el.statRole.textContent = '🔒 Fremdes Gerät (nur spielen)';
       el.statRole.classList.remove('hidden');
     } else {
       el.statRole.classList.add('hidden');
@@ -840,11 +826,9 @@
       const data = await api(`/api/players/${encodeURIComponent(playerId)}`);
       const p = data.player;
       state.inspectedPlayer = p;
-      const roleNote = p.isHost
-        ? ' · 👑 Host'
-        : p.canEditWords
-          ? ' · ✏️ Darf Wörter bearbeiten'
-          : '';
+      const roleNote = !p.isHost && p.canEditWords
+        ? ' · ✏️ Darf Wörter bearbeiten'
+        : '';
       el.inspectTitle.textContent = `Karte von ${p.username}`;
       el.inspectMeta.textContent = (p.stats.fullHouse
         ? `👑 Full House · ${p.stats.checkedCount}/${p.stats.totalCells} Felder`
@@ -959,12 +943,8 @@
 
       renderAll();
 
-      if (data.created && state.permissions.isHost) {
-        showToast(`👑 Willkommen, ${data.player.username}! Du bist Host und kannst Wörter bearbeiten & Spieler freischalten.`);
-      } else if (data.created) {
+      if (data.created) {
         showToast(`🎆 Willkommen, ${data.player.username}! Deine Bingo-Karte wurde gemischt.`);
-      } else if ((data.player.isHost || data.player.canEditWords) && !data.player.authenticated) {
-        showToast(`✨ Angemeldet als ${data.player.username} (Bearbeitungsrechte nur auf dem ursprünglichen Gerät).`);
       } else {
         showToast(`✨ Willkommen zurück, ${data.player.username}!`);
       }
