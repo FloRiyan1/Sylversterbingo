@@ -222,7 +222,6 @@ body {
 .btn:focus-visible,
 .bingo-cell:focus-visible,
 .leaderboard-item-btn:focus-visible,
-.chip-btn:focus-visible,
 .btn-close:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
@@ -476,48 +475,6 @@ textarea {
   color: #fecdd3;
   font-size: 0.86rem;
   text-align: start;
-}
-
-.existing-players-box {
-  margin-block-start: 1.35rem;
-  padding-block-start: 1.15rem;
-  border-block-start: 1px solid var(--border-subtle);
-  text-align: start;
-}
-
-.existing-players-title {
-  margin: 0 0 0.6rem;
-  font-size: 0.84rem;
-  color: var(--text-muted);
-}
-
-.chip-list {
-  display: flex;
-  flex-wrap: wrap;
-  flex-wrap: balance;
-  gap: 0.45rem;
-}
-
-.chip-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.38rem 0.78rem;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.1);
-  border: 1px solid rgba(251, 191, 36, 0.32);
-  color: var(--gold-100);
-  font-family: inherit;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
-}
-
-.chip-btn:hover {
-  background: rgba(251, 191, 36, 0.22);
-  border-color: var(--gold-400);
 }
 
 .join-footer {

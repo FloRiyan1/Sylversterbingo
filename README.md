@@ -9,7 +9,7 @@ Eine selbst gehostete Multiplayer-Web-App für **Silvester-Bingo** im festlichen
 - **Eigene Wörter definieren**: Über **„Wörter bearbeiten“** können der Host und freigeschaltete Spieler die komplette Wortliste frei bearbeiten, einzelne Wörter hinzufügen, die Liste leeren oder per JSON importieren/exportieren. Eine Silvester-Vorlage (30 Begriffe) ist bereits vorkonfiguriert.
 - **Flexible Spielfeldgröße**: Unterstützt **3×3**, **4×4** und **5×5** Bingo-Karten sowie ein optionales Freifeld in der Mitte (`🥂 PROST!`).
 - **Live-Rangliste & Echtzeit-Updates (SSE)**: Alle verbundenen Geräte sehen sofort den Fortschritt aller Spieler, Live-Benachrichtigungen bei einem **BINGO!** oder **Full House** und können jede Spielerkarte zur Prüfung anklicken.
-- **Festlicher Silvester-Style**: Animiertes Canvas-Feuerwerk (jederzeit pausierbar, respektiert `prefers-reduced-motion`), Live-Countdown bis Mitternacht und optionale Soundeffekte beim Abhaken & Feiern.
+- **Festlicher Silvester-Style**: Animiertes Canvas-Feuerwerk (jederzeit pausierbar, respektiert `prefers-reduced-motion`) und Live-Countdown bis Mitternacht.
 - **Optionaler Host-Schutz**: Über die Umgebungsvariable `ADMIN_PASSWORD` lassen sich der Wort-Editor und Runden-Resets auf Wunsch absichern.
 
 ## Lokal ohne Docker starten

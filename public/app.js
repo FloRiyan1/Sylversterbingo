@@ -3,7 +3,6 @@
 (function initSilvesterBingoApp() {
   const STORAGE_KEY_USER = 'silvester_bingo_username';
   const STORAGE_KEY_TOKENS = 'silvester_bingo_tokens';
-  const STORAGE_KEY_SOUND = 'silvester_bingo_sound';
 
   const state = {
     round: 1,
@@ -21,12 +20,10 @@
       isHost: false,
       canEditWords: false
     },
-    soundEnabled: localStorage.getItem(STORAGE_KEY_SOUND) !== 'off',
     inspectedPlayer: null
   };
 
   let eventSource = null;
-  let audioCtx = null;
 
   // Token Storage per Player ID (keeps tokens intact when switching players on same device)
   function loadTokens() {
@@ -69,20 +66,14 @@
     countdownValue: document.getElementById('countdown-value'),
     btnOpenWords: document.getElementById('btn-open-words'),
     btnManageEditors: document.getElementById('btn-manage-editors'),
-    btnSwitchPlayer: document.getElementById('btn-switch-player'),
-    activeUserLabel: document.getElementById('active-user-label'),
     btnToggleFireworks: document.getElementById('btn-toggle-fireworks'),
     fireworksText: document.getElementById('fireworks-text'),
-    btnToggleSound: document.getElementById('btn-toggle-sound'),
-    soundIcon: document.getElementById('sound-icon'),
     toastRegion: document.getElementById('toast-region'),
 
     joinSection: document.getElementById('join-section'),
     joinForm: document.getElementById('join-form'),
     usernameInput: document.getElementById('username-input'),
     joinError: document.getElementById('join-error'),
-    existingPlayersBox: document.getElementById('existing-players-box'),
-    existingPlayersChips: document.getElementById('existing-players-chips'),
     joinHostHint: document.getElementById('join-host-hint'),
     joinWordSummary: document.getElementById('join-word-summary'),
 
@@ -123,14 +114,6 @@
     adminPasswordInput: document.getElementById('admin-password-input'),
     wordsError: document.getElementById('words-error'),
 
-    switchDialog: document.getElementById('switch-dialog'),
-    switchForm: document.getElementById('switch-form'),
-    switchUsernameInput: document.getElementById('switch-username-input'),
-    switchError: document.getElementById('switch-error'),
-    switchPlayersBox: document.getElementById('switch-players-box'),
-    switchPlayersChips: document.getElementById('switch-players-chips'),
-    btnLogoutPlayer: document.getElementById('btn-logout-player'),
-
     inspectDialog: document.getElementById('inspect-dialog'),
     inspectTitle: document.getElementById('inspect-dialog-title'),
     inspectMeta: document.getElementById('inspect-dialog-meta'),
@@ -165,42 +148,6 @@
       dialog.addEventListener('pointerup', (e) => {
         if (pressedOutside && outside(e, dialog)) dialog.close();
       });
-    }
-  }
-
-  // Web Audio API Festive Chimes
-  function playTone(type) {
-    if (!state.soundEnabled) return;
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!audioCtx) audioCtx = new AudioCtx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-
-      const now = audioCtx.currentTime;
-      const notes = type === 'bingo'
-        ? [523.25, 659.25, 783.99, 1046.5]
-        : type === 'check'
-          ? [659.25, 880]
-          : [440];
-
-      notes.forEach((freq, idx) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = type === 'bingo' ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-
-        gain.gain.setValueAtTime(0.001, now + idx * 0.08);
-        gain.gain.exponentialRampToValueAtTime(type === 'bingo' ? 0.14 : 0.07, now + idx * 0.08 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + (type === 'bingo' ? 0.45 : 0.18));
-
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now + idx * 0.08);
-        osc.stop(now + idx * 0.08 + (type === 'bingo' ? 0.5 : 0.22));
-      });
-    } catch {
-      // Ignore audio errors on restricted devices
     }
   }
 
@@ -291,29 +238,6 @@
     const running = window.SilvesterFireworks ? window.SilvesterFireworks.isRunning() : false;
     el.fireworksText.textContent = running ? 'Feuerwerk aus' : 'Feuerwerk an';
     el.btnToggleFireworks.title = running ? 'Feuerwerk pausieren' : 'Feuerwerk starten';
-  }
-
-  function syncSoundButton() {
-    el.soundIcon.textContent = state.soundEnabled ? '🔊' : '🔇';
-    el.btnToggleSound.setAttribute('aria-pressed', String(state.soundEnabled));
-  }
-
-  function renderPlayerChips(container, wrapper, players, onPick) {
-    container.innerHTML = '';
-    if (!players || players.length === 0) {
-      wrapper.classList.add('hidden');
-      return;
-    }
-    wrapper.classList.remove('hidden');
-    for (const p of players) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chip-btn';
-      const prefix = p.isHost ? '👑 ' : p.canEditWords ? '✏️ ' : p.hasBingo ? '🏆 ' : '';
-      btn.textContent = `${prefix}${p.username}`;
-      btn.addEventListener('click', () => onPick(p.username));
-      container.appendChild(btn);
-    }
   }
 
   function renderBoard(gridEl, cells, gridSize, winningCells, interactive) {
@@ -521,14 +445,6 @@
     el.btnManageEditors.classList.toggle('hidden', !isHost);
     el.btnNewRound.classList.toggle('hidden', !canEdit);
 
-    renderPlayerChips(el.existingPlayersChips, el.existingPlayersBox, state.leaderboard, (name) => {
-      joinWithUsername(name);
-    });
-    renderPlayerChips(el.switchPlayersChips, el.switchPlayersBox, state.leaderboard, (name) => {
-      el.switchDialog.close();
-      joinWithUsername(name);
-    });
-
     if (el.editorsDialog.open) {
       if (isHost) {
         renderEditorsList();
@@ -544,18 +460,15 @@
     if (!state.player) {
       el.joinSection.classList.remove('hidden');
       el.gameSection.classList.add('hidden');
-      el.btnSwitchPlayer.classList.add('hidden');
       return;
     }
 
     el.joinSection.classList.add('hidden');
     el.gameSection.classList.remove('hidden');
-    el.btnSwitchPlayer.classList.remove('hidden');
 
     const p = state.player;
     const stats = p.stats;
 
-    el.activeUserLabel.textContent = p.username;
     el.playerAvatar.textContent = p.username.charAt(0).toUpperCase();
     el.playerHeading.textContent = p.username;
     el.statChecked.textContent = `${stats.checkedCount} / ${stats.totalCells} abgehakt`;
@@ -643,16 +556,6 @@
     if (!state.permissions.isHost) return;
     renderEditorsList();
     el.editorsDialog.showModal();
-  }
-
-  function openSwitchDialog() {
-    el.switchError.hidden = true;
-    el.switchUsernameInput.value = '';
-    renderPlayerChips(el.switchPlayersChips, el.switchPlayersBox, state.leaderboard, (name) => {
-      el.switchDialog.close();
-      joinWithUsername(name);
-    });
-    el.switchDialog.showModal();
   }
 
   function syncInspectDialogButtons() {
@@ -842,7 +745,6 @@
       renderAll();
 
       if (data.newFullHouse || data.newBingo) {
-        playTone('bingo');
         if (window.SilvesterFireworks) window.SilvesterFireworks.celebrate();
         showToast(
           data.newFullHouse
@@ -850,9 +752,6 @@
             : `🏆 BINGO! Glückwunsch, ${state.player.username}!`,
           'bingo'
         );
-      } else {
-        const isNowChecked = Boolean(state.player.cells[index] && state.player.cells[index].checked);
-        playTone(isNowChecked ? 'check' : 'uncheck');
       }
     } catch (err) {
       showToast(err.message);
@@ -995,9 +894,6 @@
         if (Array.isArray(data.leaderboard)) {
           state.leaderboard = data.leaderboard;
           renderLeaderboard();
-          renderPlayerChips(el.existingPlayersChips, el.existingPlayersBox, state.leaderboard, (name) => {
-            joinWithUsername(name);
-          });
           if (el.editorsDialog.open && state.permissions.isHost) {
             renderEditorsList();
           }
@@ -1041,7 +937,6 @@
       try {
         const data = JSON.parse(e.data);
         if (!state.player || data.playerId !== state.player.id) {
-          playTone('bingo');
           if (window.SilvesterFireworks) window.SilvesterFireworks.celebrate();
           showToast(
             data.fullHouse
@@ -1097,24 +992,8 @@
       joinWithUsername(el.usernameInput.value, el.joinError);
     });
 
-    el.switchForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const ok = await joinWithUsername(el.switchUsernameInput.value, el.switchError);
-      if (ok) el.switchDialog.close();
-    });
-
-    el.btnLogoutPlayer.addEventListener('click', () => {
-      state.player = null;
-      state.permissions = { isHost: false, canEditWords: false };
-      localStorage.removeItem(STORAGE_KEY_USER);
-      el.switchDialog.close();
-      el.usernameInput.value = '';
-      renderAll();
-    });
-
     el.btnOpenWords.addEventListener('click', openWordsDialog);
     el.btnManageEditors.addEventListener('click', openEditorsDialog);
-    el.btnSwitchPlayer.addEventListener('click', openSwitchDialog);
     el.btnShuffleMine.addEventListener('click', handleShuffleMyBoard);
     el.btnNewRound.addEventListener('click', handleNewRound);
     el.btnDeleteInspected.addEventListener('click', handleDeleteInspectedPlayer);
@@ -1124,7 +1003,6 @@
     });
 
     el.btnCelebrate.addEventListener('click', () => {
-      playTone('bingo');
       if (window.SilvesterFireworks) {
         if (!window.SilvesterFireworks.isRunning()) {
           window.SilvesterFireworks.start();
@@ -1145,13 +1023,6 @@
     });
 
     window.addEventListener('fireworks:statechange', syncFireworksButton);
-
-    el.btnToggleSound.addEventListener('click', () => {
-      state.soundEnabled = !state.soundEnabled;
-      localStorage.setItem(STORAGE_KEY_SOUND, state.soundEnabled ? 'on' : 'off');
-      syncSoundButton();
-      if (state.soundEnabled) playTone('check');
-    });
 
     // Word Editor interactions
     el.gridSizeSelect.addEventListener('change', updateWordsEditorValidation);
@@ -1253,7 +1124,6 @@
   setupDialogLightDismissFallback();
   bindEvents();
   syncFireworksButton();
-  syncSoundButton();
   updateCountdown();
   window.setInterval(updateCountdown, 1000);
 

@@ -40,19 +40,9 @@
           <span>Freigaben</span>
         </button>
 
-        <button id="btn-switch-player" type="button" class="btn btn-ghost hidden">
-          <span aria-hidden="true">👤</span>
-          <span id="active-user-label">Spieler</span>
-        </button>
-
         <button id="btn-toggle-fireworks" type="button" class="btn btn-icon" title="Feuerwerk pausieren oder starten">
           <span id="fireworks-icon" aria-hidden="true">✨</span>
           <span id="fireworks-text" class="btn-label-sm">Feuerwerk aus</span>
-        </button>
-
-        <button id="btn-toggle-sound" type="button" class="btn btn-icon" aria-pressed="true" title="Soundeffekte ein- oder ausschalten">
-          <span id="sound-icon" aria-hidden="true">🔊</span>
-          <span class="sr-only">Soundeffekte umschalten</span>
         </button>
       </div>
     </header>
@@ -88,11 +78,6 @@
             </div>
             <p id="join-error" class="form-error" role="alert" hidden></p>
           </form>
-
-          <div id="existing-players-box" class="existing-players-box hidden">
-            <p class="existing-players-title">Oder direkt als bestehender Spieler weiterspielen:</p>
-            <div id="existing-players-chips" class="chip-list"></div>
-          </div>
 
           <p id="join-host-hint" class="host-hint-box">
             👑 Der erste Login wird automatisch Host und kann die Wörter bearbeiten sowie andere Spieler freischalten.
@@ -259,40 +244,6 @@
         <button type="submit" class="btn btn-primary">Wörter speichern ✨</button>
       </div>
     </form>
-  </dialog>
-
-  <!-- Native Modal Dialog: Switch Player -->
-  <dialog id="switch-dialog" class="modal-dialog" closedby="any" aria-labelledby="switch-dialog-title">
-    <div class="modal-header">
-      <h1 id="switch-dialog-title" class="modal-title">Spieler wechseln</h1>
-      <button type="button" class="btn-close" data-close-dialog="switch-dialog" aria-label="Dialog schließen">✕</button>
-    </div>
-    <div class="modal-body">
-      <form id="switch-form" class="join-form" novalidate>
-        <label for="switch-username-input" class="field-label">Neuer oder bestehender Benutzername</label>
-        <div class="join-input-row">
-          <input
-            id="switch-username-input"
-            type="text"
-            maxlength="32"
-            placeholder="Benutzername eingeben …"
-            required
-          />
-          <button type="submit" class="btn btn-primary">Wechseln</button>
-        </div>
-        <p id="switch-error" class="form-error" role="alert" hidden></p>
-      </form>
-
-      <div id="switch-players-box" class="existing-players-box hidden">
-        <p class="existing-players-title">Aktive Spieler:</p>
-        <div id="switch-players-chips" class="chip-list"></div>
-      </div>
-
-      <div class="modal-footer">
-        <button id="btn-logout-player" type="button" class="btn btn-ghost">Abmelden (Startseite)</button>
-        <button type="button" class="btn btn-ghost" data-close-dialog="switch-dialog">Schließen</button>
-      </div>
-    </div>
   </dialog>
 
   <!-- Native Modal Dialog: Inspect Another Player's Board -->
