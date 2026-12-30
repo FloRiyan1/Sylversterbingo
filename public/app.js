@@ -26,10 +26,35 @@
 
   let eventSource = null;
 
-  // Token Storage per Player ID (keeps tokens intact when switching players on same device)
+  // Safe localStorage helpers (never crash in strict private-browsing modes)
+  function storageGet(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function storageSet(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // ignore storage quota/privacy errors
+    }
+  }
+
+  function storageRemove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+  }
+
+  // Token Storage per Player ID
   function loadTokens() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY_TOKENS);
+      const raw = storageGet(STORAGE_KEY_TOKENS);
       const parsed = raw ? JSON.parse(raw) : {};
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
@@ -41,7 +66,7 @@
     if (!playerId || !token) return;
     const map = loadTokens();
     map[playerId] = token;
-    localStorage.setItem(STORAGE_KEY_TOKENS, JSON.stringify(map));
+    storageSet(STORAGE_KEY_TOKENS, JSON.stringify(map));
   }
 
   function getStoredTokenForUsername(username) {
@@ -56,7 +81,7 @@
       const map = loadTokens();
       return typeof map[state.player.id] === 'string' ? map[state.player.id] : '';
     }
-    const savedName = localStorage.getItem(STORAGE_KEY_USER) || '';
+    const savedName = storageGet(STORAGE_KEY_USER) || '';
     return getStoredTokenForUsername(savedName);
   }
 
@@ -679,7 +704,7 @@
   async function loadState(usernameOverride = null) {
     const savedName = usernameOverride !== null
       ? usernameOverride
-      : (state.player ? state.player.username : localStorage.getItem(STORAGE_KEY_USER) || '');
+      : (state.player ? state.player.username : storageGet(STORAGE_KEY_USER) || '');
     const query = savedName ? `?user=${encodeURIComponent(savedName)}` : '';
     const tokenForUser = getStoredTokenForUsername(savedName);
     const data = await api(`/api/state${query}`, {}, tokenForUser);
@@ -687,13 +712,16 @@
     applyPublicState(data);
 
     if (savedName && !state.player) {
-      localStorage.removeItem(STORAGE_KEY_USER);
+      storageRemove(STORAGE_KEY_USER);
     }
 
     renderAll();
   }
 
+  let joiningInFlight = false;
+
   async function joinWithUsername(rawName, errorTarget = el.joinError) {
+    if (joiningInFlight) return false;
     errorTarget.hidden = true;
     const trimmed = String(rawName || '').trim();
     if (!trimmed) {
@@ -701,6 +729,10 @@
       errorTarget.hidden = false;
       return false;
     }
+
+    const submitBtn = el.joinForm.querySelector('button[type="submit"]');
+    joiningInFlight = true;
+    if (submitBtn) submitBtn.disabled = true;
 
     try {
       const existingToken = getStoredTokenForUsername(trimmed);
@@ -717,7 +749,7 @@
         savePlayerToken(data.player.id, data.token);
       }
 
-      localStorage.setItem(STORAGE_KEY_USER, data.player.username);
+      storageSet(STORAGE_KEY_USER, data.player.username);
       if (data.state) {
         applyPublicState(data.state);
       } else {
@@ -740,6 +772,9 @@
       errorTarget.textContent = err.message;
       errorTarget.hidden = false;
       return false;
+    } finally {
+      joiningInFlight = false;
+      if (submitBtn) submitBtn.disabled = false;
     }
   }
 
@@ -906,7 +941,7 @@
       await api(`/api/players/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
       if (state.player && state.player.id === targetId) {
         state.player = null;
-        localStorage.removeItem(STORAGE_KEY_USER);
+        storageRemove(STORAGE_KEY_USER);
       }
       await loadState();
       showToast('Spieler wurde entfernt.');
