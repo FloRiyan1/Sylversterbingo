@@ -1,0 +1,340 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { URL } = require('node:url');
+const { usernameToId, DEFAULT_WORDS } = require('./bingo');
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const MAX_BODY_BYTES = 512 * 1024;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json'
+};
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        const err = new Error('Anfrage ist zu groß.');
+        err.statusCode = 413;
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(JSON.parse(text));
+      } catch {
+        const err = new Error('Ungültiges JSON-Format.');
+        err.statusCode = 400;
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) {
+  const sseClients = new Set();
+
+  function broadcast(eventName, payload) {
+    const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const res of sseClients) {
+      try {
+        res.write(frame);
+      } catch {
+        sseClients.delete(res);
+      }
+    }
+  }
+
+  function isSettingsProtected() {
+    return Boolean(adminPassword && adminPassword.trim().length > 0);
+  }
+
+  function checkAdminAuth(req, body) {
+    if (!isSettingsProtected()) return true;
+    const headerPin = req.headers['x-admin-password'] || '';
+    const provided = typeof headerPin === 'string' && headerPin ? headerPin : (body && body.adminPassword) || '';
+    return provided === adminPassword;
+  }
+
+  async function serveStatic(res, pathname) {
+    const requested = pathname === '/' ? '/index.html' : pathname;
+    const safePath = path.normalize(requested).replace(/^(\.\.[/\\])+/, '');
+    const fullPath = path.resolve(PUBLIC_DIR, `.${path.sep}${safePath}`);
+
+    if (!fullPath.startsWith(PUBLIC_DIR)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+
+    try {
+      const stat = await fs.stat(fullPath);
+      if (!stat.isFile()) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
+      }
+      const ext = path.extname(fullPath).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const data = await fs.readFile(fullPath);
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300'
+      });
+      res.end(data);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async function handler(req, res) {
+    try {
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const { pathname } = url;
+      const method = req.method || 'GET';
+
+      // SSE endpoint for real-time updates
+      if (method === 'GET' && pathname === '/api/events') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive'
+        });
+        res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+        sseClients.add(res);
+
+        const heartbeat = setInterval(() => {
+          try {
+            res.write(': ping\n\n');
+          } catch {
+            clearInterval(heartbeat);
+            sseClients.delete(res);
+          }
+        }, 25000);
+
+        req.on('close', () => {
+          clearInterval(heartbeat);
+          sseClients.delete(res);
+        });
+        return;
+      }
+
+      // Health / State
+      if (method === 'GET' && pathname === '/api/state') {
+        const rawUser = url.searchParams.get('user');
+        const playerId = rawUser ? usernameToId(rawUser) : null;
+        const state = store.getPublicState(playerId);
+        state.settingsProtected = isSettingsProtected();
+        state.defaultWords = DEFAULT_WORDS;
+        sendJson(res, 200, state);
+        return;
+      }
+
+      // Join or resume player by username
+      if (method === 'POST' && pathname === '/api/players/join') {
+        const body = await readJsonBody(req);
+        const result = await store.joinPlayer(body.username);
+        const publicState = store.getPublicState(result.player.id);
+        publicState.settingsProtected = isSettingsProtected();
+        if (result.created) {
+          broadcast('state', {
+            reason: 'player_joined',
+            username: result.player.username,
+            leaderboard: publicState.leaderboard,
+            playerCount: publicState.playerCount
+          });
+        }
+        sendJson(res, result.created ? 201 : 200, {
+          created: result.created,
+          player: result.player,
+          state: publicState
+        });
+        return;
+      }
+
+      // Player-specific routes: /api/players/:id(/toggle|/shuffle)?
+      const playerMatch = pathname.match(/^\/api\/players\/([^/]+)(?:\/(toggle|shuffle))?$/);
+      if (playerMatch) {
+        const rawId = decodeURIComponent(playerMatch[1]);
+        const playerId = usernameToId(rawId);
+        const action = playerMatch[2] || '';
+
+        if (method === 'GET' && !action) {
+          const player = store.getPlayer(playerId);
+          if (!player) {
+            sendJson(res, 404, { error: 'Spieler wurde nicht gefunden.' });
+            return;
+          }
+          sendJson(res, 200, { player });
+          return;
+        }
+
+        if (method === 'POST' && action === 'toggle') {
+          const body = await readJsonBody(req);
+          const result = await store.toggleCell(playerId, Number(body.index));
+          const leaderboard = store.getLeaderboard();
+
+          broadcast('state', {
+            reason: 'cell_toggled',
+            playerId: result.player.id,
+            username: result.player.username,
+            leaderboard,
+            playerCount: leaderboard.length
+          });
+
+          if (result.newBingo || result.newFullHouse) {
+            broadcast('bingo', {
+              playerId: result.player.id,
+              username: result.player.username,
+              bingoCount: result.player.stats.bingoCount,
+              fullHouse: result.newFullHouse
+            });
+          }
+
+          sendJson(res, 200, {
+            player: result.player,
+            newBingo: result.newBingo,
+            newFullHouse: result.newFullHouse,
+            leaderboard
+          });
+          return;
+        }
+
+        if (method === 'POST' && action === 'shuffle') {
+          const player = await store.shufflePlayerBoard(playerId);
+          const leaderboard = store.getLeaderboard();
+          broadcast('state', {
+            reason: 'player_shuffled',
+            playerId: player.id,
+            username: player.username,
+            leaderboard,
+            playerCount: leaderboard.length
+          });
+          sendJson(res, 200, { player, leaderboard });
+          return;
+        }
+
+        if (method === 'DELETE' && !action) {
+          await store.deletePlayer(playerId);
+          const leaderboard = store.getLeaderboard();
+          broadcast('state', {
+            reason: 'player_removed',
+            playerId,
+            leaderboard,
+            playerCount: leaderboard.length
+          });
+          sendJson(res, 200, { deleted: true, leaderboard });
+          return;
+        }
+      }
+
+      // Update custom words & game settings
+      if (method === 'PUT' && pathname === '/api/words') {
+        const body = await readJsonBody(req);
+        if (!checkAdminAuth(req, body)) {
+          sendJson(res, 403, { error: 'Falsches Host-Passwort für Einstellungen.' });
+          return;
+        }
+        const result = await store.updateSettings({
+          words: body.words,
+          gridSize: body.gridSize,
+          freeCenter: body.freeCenter,
+          resetRound: body.resetRound
+        });
+        result.state.settingsProtected = isSettingsProtected();
+        broadcast('words_updated', {
+          roundReset: result.roundReset,
+          round: result.state.round,
+          gridSize: result.state.gridSize,
+          freeCenter: result.state.freeCenter,
+          wordCount: result.state.words.length,
+          leaderboard: result.state.leaderboard
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      // Reset round (new cards for everyone)
+      if (method === 'POST' && pathname === '/api/round/reset') {
+        const body = await readJsonBody(req);
+        if (!checkAdminAuth(req, body)) {
+          sendJson(res, 403, { error: 'Falsches Host-Passwort für Einstellungen.' });
+          return;
+        }
+        const state = await store.resetRound();
+        state.settingsProtected = isSettingsProtected();
+        broadcast('round_reset', {
+          round: state.round,
+          leaderboard: state.leaderboard
+        });
+        sendJson(res, 200, { state });
+        return;
+      }
+
+      // Static frontend files
+      if (method === 'GET' || method === 'HEAD') {
+        await serveStatic(res, pathname);
+        return;
+      }
+
+      sendJson(res, 405, { error: 'Method Not Allowed' });
+    } catch (err) {
+      const status = err && err.statusCode ? err.statusCode : 500;
+      const message = status >= 500 ? 'Interner Serverfehler.' : err.message;
+      if (status >= 500) {
+        console.error('[Silvester-Bingo] Server error:', err);
+      }
+      sendJson(res, status, { error: message });
+    }
+  }
+
+  handler.closeAllStreams = () => {
+    for (const res of sseClients) {
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
+    }
+    sseClients.clear();
+  };
+
+  return handler;
+}
+
+module.exports = { createApp };

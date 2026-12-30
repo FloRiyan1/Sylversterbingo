@@ -1,0 +1,17 @@
+services:
+  silvester-bingo:
+    build: .
+    container_name: silvester-bingo
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      DATA_FILE: /app/data/bingo.json
+      # Optional: Wort-Editor und Runden-Reset mit einem Host-Passwort schützen
+      # ADMIN_PASSWORD: dein-host-passwort
+    volumes:
+      - silvesterbingo_data:/app/data
+
+volumes:
+  silvesterbingo_data:

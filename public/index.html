@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b18" />
+  <title>Silvester-Bingo ✨</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-emblem" aria-hidden="true">🎆</span>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Silvester-Bingo</h1>
+            <span id="round-badge" class="pill pill-gold">Runde 1</span>
+          </div>
+          <p class="brand-subtitle">Gemeinsam ins neue Jahr rätseln &amp; anstoßen</p>
+        </div>
+      </div>
+
+      <div class="countdown-box" aria-live="off">
+        <span id="countdown-label" class="countdown-label">Countdown bis Neujahr</span>
+        <div id="countdown-value" class="countdown-value">--:--:--</div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-open-words" type="button" class="btn btn-gold">
+          <span aria-hidden="true">✏️</span>
+          <span>Wörter bearbeiten</span>
+        </button>
+
+        <button id="btn-switch-player" type="button" class="btn btn-ghost hidden">
+          <span aria-hidden="true">👤</span>
+          <span id="active-user-label">Spieler</span>
+        </button>
+
+        <button id="btn-toggle-fireworks" type="button" class="btn btn-icon" title="Feuerwerk pausieren oder starten">
+          <span id="fireworks-icon" aria-hidden="true">✨</span>
+          <span id="fireworks-text" class="btn-label-sm">Feuerwerk aus</span>
+        </button>
+
+        <button id="btn-toggle-sound" type="button" class="btn btn-icon" aria-pressed="true" title="Soundeffekte ein- oder ausschalten">
+          <span id="sound-icon" aria-hidden="true">🔊</span>
+          <span class="sr-only">Soundeffekte umschalten</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <main class="main-content">
+      <!-- Welcome / Login Section -->
+      <section id="join-section" class="join-section">
+        <div class="glass-card join-card">
+          <div class="join-sparkle" aria-hidden="true">🥂✨🎆</div>
+          <h2>Bereit fürs Silvester-Bingo?</h2>
+          <p class="muted">
+            Gib einfach deinen <strong>Benutzernamen</strong> ein. Jeder Spieler erhält automatisch seine eigene,
+            zufällig gemischte Bingo-Karte aus der aktuellen Wortliste.
+          </p>
+
+          <form id="join-form" class="join-form" novalidate>
+            <label for="username-input" class="field-label">Dein Benutzername</label>
+            <div class="join-input-row">
+              <input
+                id="username-input"
+                name="username"
+                type="text"
+                maxlength="32"
+                autocomplete="nickname"
+                placeholder="z. B. Flo, Lisa, Max …"
+                required
+              />
+              <button type="submit" class="btn btn-primary">
+                Mitspielen 🎆
+              </button>
+            </div>
+            <p id="join-error" class="form-error" role="alert" hidden></p>
+          </form>
+
+          <div id="existing-players-box" class="existing-players-box hidden">
+            <p class="existing-players-title">Oder direkt als bestehender Spieler weiterspielen:</p>
+            <div id="existing-players-chips" class="chip-list"></div>
+          </div>
+
+          <div class="join-footer">
+            <span id="join-word-summary" class="muted-sm">30 Wörter im Pool · 5×5 Spielfeld</span>
+            <button id="btn-welcome-words" type="button" class="link-btn">
+              Eigene Wörter definieren →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Game Workspace -->
+      <section id="game-section" class="game-layout hidden">
+        <div class="board-column">
+          <div class="glass-card player-toolbar">
+            <div class="player-identity">
+              <div class="player-avatar" id="player-avatar" aria-hidden="true">F</div>
+              <div class="player-meta">
+                <h2 id="player-heading" class="player-heading">Spieler</h2>
+                <div class="stats-row">
+                  <span id="stat-checked" class="pill pill-subtle">0 / 25 abgehakt</span>
+                  <span id="stat-bingos" class="pill pill-gold hidden">0× BINGO</span>
+                  <span id="live-status" class="live-dot" title="Echtzeit-Synchronisierung aktiv">● Live</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="toolbar-actions">
+              <button id="btn-shuffle-mine" type="button" class="btn btn-ghost btn-sm" title="Nur deine eigene Karte neu mischen">
+                <span aria-hidden="true">🔀</span>
+                <span>Neu mischen</span>
+              </button>
+              <button id="btn-celebrate" type="button" class="btn btn-gold btn-sm hidden">
+                <span aria-hidden="true">🎆</span>
+                <span>Feiern!</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="bingo-banner" class="bingo-banner hidden" role="status">
+            <div class="bingo-banner-icon" aria-hidden="true">🏆</div>
+            <div class="bingo-banner-copy">
+              <strong id="bingo-banner-title">BINGO!</strong>
+              <span id="bingo-banner-desc">Du hast eine Reihe voll! Prost aufs neue Jahr!</span>
+            </div>
+          </div>
+
+          <div class="glass-card board-card">
+            <div id="bingo-header" class="bingo-header" aria-hidden="true"></div>
+            <div id="bingo-grid" class="bingo-grid" role="group" aria-label="Dein Silvester-Bingo-Spielfeld"></div>
+          </div>
+        </div>
+
+        <aside class="sidebar-column">
+          <div class="glass-card leaderboard-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Spieler &amp; Rangliste</h2>
+                <p id="leaderboard-subtitle" class="muted-sm">0 Spieler dabei</p>
+              </div>
+              <button id="btn-new-round" type="button" class="btn btn-ghost btn-xs" title="Neue Runde für alle Spieler starten">
+                <span aria-hidden="true">🔄</span>
+                <span>Neue Runde</span>
+              </button>
+            </div>
+
+            <ul id="leaderboard-list" class="leaderboard-list"></ul>
+
+            <p class="sidebar-hint muted-sm">
+              Tipp: Klicke auf einen Spieler, um seine Bingo-Karte anzusehen und ein Bingo zu prüfen.
+            </p>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>✨ Silvester-Bingo · Beliebig viele Spieler · Eigene Wörter jederzeit anpassbar</span>
+    </footer>
+  </div>
+
+  <!-- Native Modal Dialog: Word List & Game Settings -->
+  <dialog id="words-dialog" class="modal-dialog modal-wide" closedby="any" aria-labelledby="words-dialog-title">
+    <div class="modal-header">
+      <div>
+        <h1 id="words-dialog-title" class="modal-title">Eigene Wörter &amp; Spielregeln</h1>
+        <p class="muted-sm">Definiere deine eigenen Silvester-Bingo-Wörter – ein Wort oder Satz pro Zeile.</p>
+      </div>
+      <button type="button" class="btn-close" data-close-dialog="words-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+
+    <form id="words-form" class="modal-body" novalidate>
+      <div class="settings-grid">
+        <div class="form-group">
+          <label for="grid-size-select" class="field-label">Spielfeldgröße</label>
+          <select id="grid-size-select" name="gridSize">
+            <option value="5">5 × 5 (Klassisch – 25 Felder)</option>
+            <option value="4">4 × 4 (Mittel – 16 Felder)</option>
+            <option value="3">3 × 3 (Schnell – 9 Felder)</option>
+          </select>
+        </div>
+
+        <div class="form-group checkbox-group">
+          <label class="checkbox-label">
+            <input id="free-center-checkbox" type="checkbox" checked />
+            <span>Freifeld in der Mitte (<strong>🥂 PROST!</strong>)</span>
+          </label>
+          <span id="free-center-hint" class="muted-xs">Verfügbar für 3×3 und 5×5 Spielfelder.</span>
+        </div>
+      </div>
+
+      <div class="quick-add-row">
+        <input
+          id="quick-word-input"
+          type="text"
+          maxlength="80"
+          placeholder="Neues Wort schnell hinzufügen (Enter) …"
+          aria-label="Neues Wort hinzufügen"
+        />
+        <button id="btn-quick-add" type="button" class="btn btn-gold btn-sm">+ Hinzufügen</button>
+      </div>
+
+      <div class="words-toolbar">
+        <label for="words-textarea" class="field-label">
+          Wortliste (1 Eintrag pro Zeile)
+        </label>
+        <span id="words-counter" class="pill pill-subtle">0 Wörter</span>
+      </div>
+
+      <textarea
+        id="words-textarea"
+        rows="11"
+        spellcheck="true"
+        placeholder="Dinner for One&#10;Sektkorken knallt&#10;Countdown verpasst&#10;…"
+      ></textarea>
+
+      <div class="words-utility-row">
+        <div class="utility-group">
+          <button id="btn-load-defaults" type="button" class="btn btn-ghost btn-xs">✨ Silvester-Vorlage</button>
+          <button id="btn-clear-words" type="button" class="btn btn-ghost btn-xs">🗑️ Leeren</button>
+        </div>
+        <div class="utility-group">
+          <button id="btn-export-words" type="button" class="btn btn-ghost btn-xs">⬇️ Export JSON</button>
+          <button id="btn-import-words" type="button" class="btn btn-ghost btn-xs">⬆️ Import JSON</button>
+          <input id="import-file-input" type="file" accept="application/json,.json,.txt" hidden />
+        </div>
+      </div>
+
+      <label class="checkbox-label reset-round-label">
+        <input id="reset-round-checkbox" type="checkbox" checked />
+        <span><strong>Neue Runde starten:</strong> Alle Spieler erhalten direkt neue Karten mit dieser Wortliste</span>
+      </label>
+
+      <div id="admin-password-group" class="form-group hidden">
+        <label for="admin-password-input" class="field-label">Host-Passwort (erforderlich)</label>
+        <input id="admin-password-input" type="password" autocomplete="current-password" placeholder="Host-Passwort eingeben" />
+      </div>
+
+      <p id="words-error" class="form-error" role="alert" hidden></p>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-dialog="words-dialog">Abbrechen</button>
+        <button type="submit" class="btn btn-primary">Wörter speichern ✨</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Native Modal Dialog: Switch Player -->
+  <dialog id="switch-dialog" class="modal-dialog" closedby="any" aria-labelledby="switch-dialog-title">
+    <div class="modal-header">
+      <h1 id="switch-dialog-title" class="modal-title">Spieler wechseln</h1>
+      <button type="button" class="btn-close" data-close-dialog="switch-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+    <div class="modal-body">
+      <form id="switch-form" class="join-form" novalidate>
+        <label for="switch-username-input" class="field-label">Neuer oder bestehender Benutzername</label>
+        <div class="join-input-row">
+          <input
+            id="switch-username-input"
+            type="text"
+            maxlength="32"
+            placeholder="Benutzername eingeben …"
+            required
+          />
+          <button type="submit" class="btn btn-primary">Wechseln</button>
+        </div>
+        <p id="switch-error" class="form-error" role="alert" hidden></p>
+      </form>
+
+      <div id="switch-players-box" class="existing-players-box hidden">
+        <p class="existing-players-title">Aktive Spieler:</p>
+        <div id="switch-players-chips" class="chip-list"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btn-logout-player" type="button" class="btn btn-ghost">Abmelden (Startseite)</button>
+        <button type="button" class="btn btn-ghost" data-close-dialog="switch-dialog">Schließen</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog: Inspect Another Player's Board -->
+  <dialog id="inspect-dialog" class="modal-dialog modal-wide" closedby="any" aria-labelledby="inspect-dialog-title">
+    <div class="modal-header">
+      <div>
+        <h1 id="inspect-dialog-title" class="modal-title">Bingo-Karte</h1>
+        <p id="inspect-dialog-meta" class="muted-sm"></p>
+      </div>
+      <button type="button" class="btn-close" data-close-dialog="inspect-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="inspect-grid" class="bingo-grid bingo-grid-readonly"></div>
+      <div class="modal-footer">
+        <button id="btn-delete-inspected" type="button" class="btn btn-danger-ghost">Spieler entfernen</button>
+        <button type="button" class="btn btn-primary" data-close-dialog="inspect-dialog">Schließen</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog: Confirm Action -->
+  <dialog id="confirm-dialog" class="modal-dialog" closedby="any" aria-labelledby="confirm-dialog-title">
+    <div class="modal-header">
+      <h1 id="confirm-dialog-title" class="modal-title">Bist du sicher?</h1>
+      <button type="button" class="btn-close" data-close-dialog="confirm-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirm-dialog-message" class="muted"></p>
+      <div id="confirm-admin-group" class="form-group hidden">
+        <label for="confirm-admin-password" class="field-label">Host-Passwort</label>
+        <input id="confirm-admin-password" type="password" placeholder="Host-Passwort eingeben" />
+      </div>
+      <form method="dialog" class="modal-footer">
+        <button value="cancel" class="btn btn-ghost" autofocus>Abbrechen</button>
+        <button id="confirm-dialog-ok" value="confirm" class="btn btn-primary">Bestätigen</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="/fireworks.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
