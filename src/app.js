@@ -109,9 +109,23 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
     return store.isTokenHost(token);
   }
 
-  async function serveStatic(res, pathname) {
-    const requested = pathname === '/' ? '/index.html' : pathname;
-    const safePath = path.normalize(requested).replace(/^(\.\.[/\\])+/, '');
+  async function serveStatic(res, rawPathname) {
+    const ext = path.extname(rawPathname);
+    if (!ext && rawPathname !== '/' && !rawPathname.endsWith('/')) {
+      res.writeHead(301, { Location: `${rawPathname}/` });
+      res.end();
+      return;
+    }
+
+    let targetFile = rawPathname;
+    if (!ext || rawPathname.endsWith('/')) {
+      targetFile = '/index.html';
+    } else {
+      const baseName = path.posix.basename(rawPathname);
+      targetFile = `/${baseName}`;
+    }
+
+    const safePath = path.normalize(targetFile).replace(/^(\.\.[/\\])+/, '');
     const fullPath = path.resolve(PUBLIC_DIR, `.${path.sep}${safePath}`);
 
     if (!fullPath.startsWith(PUBLIC_DIR)) {
@@ -127,8 +141,8 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
         res.end('Not Found');
         return;
       }
-      const ext = path.extname(fullPath).toLowerCase();
-      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const fileExt = path.extname(fullPath).toLowerCase();
+      const contentType = MIME_TYPES[fileExt] || 'application/octet-stream';
       const data = await fs.readFile(fullPath);
       res.writeHead(200, {
         'Content-Type': contentType,
@@ -148,7 +162,9 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
   async function handler(req, res) {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-      const { pathname } = url;
+      const rawPathname = url.pathname;
+      const apiIdx = rawPathname.indexOf('/api/');
+      const pathname = apiIdx !== -1 ? rawPathname.slice(apiIdx) : rawPathname;
       const method = req.method || 'GET';
 
       // SSE endpoint for real-time updates
@@ -377,7 +393,7 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
 
       // Static frontend files
       if (method === 'GET' || method === 'HEAD') {
-        await serveStatic(res, pathname);
+        await serveStatic(res, rawPathname);
         return;
       }
 

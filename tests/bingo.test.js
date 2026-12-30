@@ -161,6 +161,20 @@ test('HTTP API enforces first-login Host permissions and Host unlocking other pl
     assert.match(homeHtml, /id="btn-open-words"[^>]*hidden/);
     assert.doesNotMatch(homeHtml, /btn-welcome-words|btn-switch-player|btn-toggle-sound/);
 
+    // 0b. Supports subpaths behind reverse proxy (e.g. /bingo)
+    const subpathRedirect = await fetch(`${baseUrl}/bingo`, { redirect: 'manual' });
+    assert.equal(subpathRedirect.status, 301);
+    assert.equal(subpathRedirect.headers.get('location'), '/bingo/');
+
+    const subpathCss = await fetch(`${baseUrl}/bingo/styles.css`);
+    assert.equal(subpathCss.status, 200);
+    assert.match(subpathCss.headers.get('content-type'), /text\/css/);
+
+    const subpathApi = await fetch(`${baseUrl}/bingo/api/state`);
+    assert.equal(subpathApi.status, 200);
+    const subpathState = await subpathApi.json();
+    assert.equal(Array.isArray(subpathState.words), true);
+
     const preLoginWords = Array.from({ length: 12 }, (_, i) => `Vor Login ${i + 1}`);
     const preLoginEdit = await fetch(`${baseUrl}/api/words`, {
       method: 'PUT',

@@ -187,6 +187,7 @@
 
   // API Helper (automatically attaches X-Player-Token if available)
   async function api(path, options = {}, explicitToken = null) {
+    const relativePath = path.startsWith('/') ? path.slice(1) : path;
     const token = explicitToken !== null ? explicitToken : getActiveToken();
     const headers = {
       'Content-Type': 'application/json',
@@ -196,7 +197,7 @@
       headers['X-Player-Token'] = token;
     }
 
-    const res = await fetch(path, {
+    const res = await fetch(relativePath, {
       ...options,
       headers
     });
@@ -963,7 +964,7 @@
     if (eventSource) {
       eventSource.close();
     }
-    eventSource = new EventSource('/api/events');
+    eventSource = new EventSource('api/events');
 
     eventSource.addEventListener('connected', () => {
       el.liveStatus.textContent = '● Live';
