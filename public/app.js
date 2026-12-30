@@ -416,23 +416,23 @@
       : tileCenterX - cardWidth / 2;
     const targetLeft = Math.round(Math.max(minLeft, Math.min(desiredLeft, maxLeft)));
 
-    // Vertically: on touch, float above the finger (or below for top-row tiles),
-    // ALWAYS clamped strictly inside [vpTop + margin, vpTop + vpHeight - cardHeight - margin]
+    // Vertically: always stay comfortably near the vertical center of the screen,
+    // while nudging gently clear of the finger on touch devices (never jumping up over the header)
     const minTop = vpTop + margin;
     const maxTop = Math.max(minTop, vpTop + vpHeight - cardHeight - margin);
-    let desiredTop;
+    const centerTop = vpTop + (vpHeight - cardHeight) / 2;
+    let desiredTop = centerTop;
+
     if (pointerType === 'touch') {
-      const aboveTop = tileRect.top - cardHeight - 16;
-      const belowTop = tileRect.bottom + 16;
-      if (aboveTop >= minTop) {
-        desiredTop = aboveTop;
-      } else if (belowTop <= maxTop) {
-        desiredTop = belowTop;
+      const vpMidY = vpTop + vpHeight * 0.48;
+      if (tileCenterY < vpMidY) {
+        // Upper rows: sit cleanly centered / gently below the finger
+        desiredTop = Math.max(centerTop, Math.min(tileRect.bottom + 14, centerTop + 72));
       } else {
-        desiredTop = vpTop + (vpHeight - cardHeight) / 2;
+        // Lower rows: sit cleanly centered / gently above the finger
+        const minMidBand = vpTop + vpHeight * 0.24;
+        desiredTop = Math.min(centerTop, Math.max(tileRect.top - cardHeight - 14, minMidBand));
       }
-    } else {
-      desiredTop = tileCenterY - cardHeight / 2;
     }
     const targetTop = Math.round(Math.max(minTop, Math.min(desiredTop, maxTop)));
 
