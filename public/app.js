@@ -684,6 +684,10 @@
   }
 
   function applyPublicState(data) {
+    if (data.round !== state.round && el.lastTileFeedback) {
+      el.lastTileFeedback.hidden = true;
+      el.lastTileFeedback.textContent = '';
+    }
     state.round = data.round;
     state.gridSize = data.gridSize;
     state.freeCenter = data.freeCenter;
@@ -851,6 +855,10 @@
       });
       state.player = data.player;
       state.leaderboard = data.leaderboard;
+      if (el.lastTileFeedback) {
+        el.lastTileFeedback.hidden = true;
+        el.lastTileFeedback.textContent = '';
+      }
       renderAll();
       showToast('🔀 Deine Bingo-Karte wurde neu gemischt!');
     } catch (err) {
