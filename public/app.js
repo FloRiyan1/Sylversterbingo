@@ -22,7 +22,9 @@
       canEditWords: false
     },
     mobileTab: 'board',
-    inspectedPlayer: null
+    inspectedPlayer: null,
+    editorWords: [],
+    editorMode: 'table'
   };
 
   let eventSource = null;
@@ -143,6 +145,10 @@
     quickWordInput: document.getElementById('quick-word-input'),
     btnQuickAdd: document.getElementById('btn-quick-add'),
     wordsCounter: document.getElementById('words-counter'),
+    btnToggleWordsMode: document.getElementById('btn-toggle-words-mode'),
+    wordsTableWrap: document.getElementById('words-table-wrap'),
+    wordsTableBody: document.getElementById('words-table-body'),
+    wordsTableEmpty: document.getElementById('words-table-empty'),
     wordsTextarea: document.getElementById('words-textarea'),
     btnLoadDefaults: document.getElementById('btn-load-defaults'),
     btnClearWords: document.getElementById('btn-clear-words'),
@@ -781,7 +787,91 @@
     renderLeaderboard();
   }
 
-  // Word Editor Sync
+  // Word Editor Sync (Structured Table + Optional Bulk Text Mode)
+  function getUniqueEditorWords() {
+    if (state.editorMode === 'text') {
+      return parseTextareaWords(el.wordsTextarea.value);
+    }
+    return parseTextareaWords(state.editorWords.join('\n'));
+  }
+
+  function renderWordsTable() {
+    el.wordsTableBody.innerHTML = '';
+    const list = state.editorWords;
+    el.wordsTableEmpty.classList.toggle('hidden', list.length > 0);
+
+    list.forEach((word, idx) => {
+      const tr = document.createElement('tr');
+
+      const tdNum = document.createElement('td');
+      tdNum.className = 'col-num';
+      tdNum.textContent = String(idx + 1);
+
+      const tdWord = document.createElement('td');
+      tdWord.className = 'col-word';
+      const input = document.createElement('textarea');
+      input.className = 'word-row-input';
+      input.rows = 1;
+      input.maxLength = 120;
+      input.value = word;
+      input.setAttribute('aria-label', `Begriff ${idx + 1}`);
+      const autoGrow = () => {
+        if (!CSS.supports('field-sizing', 'content')) {
+          input.style.height = 'auto';
+          input.style.height = `${input.scrollHeight}px`;
+        }
+      };
+      input.addEventListener('input', () => {
+        const cleaned = input.value.replace(/\r?\n/g, ' ');
+        if (cleaned !== input.value) input.value = cleaned;
+        state.editorWords[idx] = cleaned;
+        autoGrow();
+        updateWordsEditorValidation();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          input.blur();
+        }
+      });
+      tdWord.appendChild(input);
+      window.requestAnimationFrame(autoGrow);
+
+      const tdAction = document.createElement('td');
+      tdAction.className = 'col-action';
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-row-delete';
+      delBtn.title = 'Begriff entfernen';
+      delBtn.setAttribute('aria-label', `Begriff „${word}“ entfernen`);
+      delBtn.textContent = '🗑️';
+      delBtn.addEventListener('click', () => {
+        state.editorWords.splice(idx, 1);
+        renderWordsTable();
+        updateWordsEditorValidation();
+      });
+      tdAction.appendChild(delBtn);
+
+      tr.append(tdNum, tdWord, tdAction);
+      el.wordsTableBody.appendChild(tr);
+    });
+  }
+
+  function setWordsEditorMode(mode) {
+    const nextMode = mode === 'text' ? 'text' : 'table';
+    if (nextMode === 'text' && state.editorMode !== 'text') {
+      el.wordsTextarea.value = parseTextareaWords(state.editorWords.join('\n')).join('\n');
+    } else if (nextMode === 'table' && state.editorMode !== 'table') {
+      state.editorWords = parseTextareaWords(el.wordsTextarea.value);
+      renderWordsTable();
+    }
+    state.editorMode = nextMode;
+    el.wordsTableWrap.classList.toggle('hidden', nextMode !== 'table');
+    el.wordsTextarea.classList.toggle('hidden', nextMode !== 'text');
+    el.btnToggleWordsMode.textContent = nextMode === 'table' ? '📝 Text-Ansicht' : '📋 Tabellen-Ansicht';
+    updateWordsEditorValidation();
+  }
+
   function updateWordsEditorValidation() {
     const gridSize = Number(el.gridSizeSelect.value);
     const isOdd = gridSize % 2 === 1;
@@ -793,7 +883,7 @@
       el.freeCenterHint.textContent = 'Das mittlere Feld ist automatisch abgehakt.';
     }
 
-    const words = parseTextareaWords(el.wordsTextarea.value);
+    const words = getUniqueEditorWords();
     const required = getRequiredForConfig(gridSize, el.freeCenterCheckbox.checked);
 
     el.wordsCounter.textContent = `${words.length} / mind. ${required} Wörter`;
@@ -810,7 +900,13 @@
     el.wordsError.hidden = true;
     el.gridSizeSelect.value = String(state.gridSize);
     el.freeCenterCheckbox.checked = Boolean(state.freeCenter);
+    state.editorWords = state.words.slice();
+    state.editorMode = 'table';
     el.wordsTextarea.value = state.words.join('\n');
+    el.wordsTableWrap.classList.remove('hidden');
+    el.wordsTextarea.classList.add('hidden');
+    el.btnToggleWordsMode.textContent = '📝 Text-Ansicht';
+    renderWordsTable();
     el.resetRoundCheckbox.checked = true;
     el.adminPasswordInput.value = '';
     el.adminPasswordGroup.classList.toggle('hidden', !state.settingsProtected || state.permissions.canEditWords);
@@ -1136,7 +1232,7 @@
 
     const gridSize = Number(el.gridSizeSelect.value);
     const freeCenter = el.freeCenterCheckbox.checked;
-    const words = parseTextareaWords(el.wordsTextarea.value);
+    const words = getUniqueEditorWords();
     const required = getRequiredForConfig(gridSize, freeCenter);
 
     if (words.length < required) {
@@ -1391,13 +1487,25 @@
     el.freeCenterCheckbox.addEventListener('change', updateWordsEditorValidation);
     el.wordsTextarea.addEventListener('input', updateWordsEditorValidation);
     el.wordsForm.addEventListener('submit', handleSaveWords);
+    el.btnToggleWordsMode.addEventListener('click', () => {
+      setWordsEditorMode(state.editorMode === 'table' ? 'text' : 'table');
+    });
 
     const appendQuickWord = () => {
+      el.wordsError.hidden = true;
       const value = el.quickWordInput.value.trim().replace(/\s+/g, ' ');
       if (!value) return;
-      const existing = parseTextareaWords(el.wordsTextarea.value);
+      const existing = getUniqueEditorWords();
       const exists = existing.some((w) => w.toLocaleLowerCase('de-DE') === value.toLocaleLowerCase('de-DE'));
-      if (!exists) {
+      if (exists) {
+        el.wordsError.textContent = `„${value}“ ist bereits in der Wortliste enthalten.`;
+        el.wordsError.hidden = false;
+      } else if (state.editorMode === 'table') {
+        state.editorWords.push(value);
+        renderWordsTable();
+        el.wordsTableWrap.scrollTop = el.wordsTableWrap.scrollHeight;
+        updateWordsEditorValidation();
+      } else {
         const prefix = el.wordsTextarea.value.trim();
         el.wordsTextarea.value = prefix ? `${prefix}\n${value}` : value;
         updateWordsEditorValidation();
@@ -1416,19 +1524,27 @@
 
     el.btnLoadDefaults.addEventListener('click', () => {
       if (state.defaultWords.length > 0) {
+        state.editorWords = state.defaultWords.slice();
         el.wordsTextarea.value = state.defaultWords.join('\n');
+        if (state.editorMode === 'table') renderWordsTable();
         updateWordsEditorValidation();
       }
     });
 
     el.btnClearWords.addEventListener('click', () => {
+      state.editorWords = [];
       el.wordsTextarea.value = '';
+      if (state.editorMode === 'table') {
+        renderWordsTable();
+        el.quickWordInput.focus();
+      } else {
+        el.wordsTextarea.focus();
+      }
       updateWordsEditorValidation();
-      el.wordsTextarea.focus();
     });
 
     el.btnExportWords.addEventListener('click', () => {
-      const words = parseTextareaWords(el.wordsTextarea.value);
+      const words = getUniqueEditorWords();
       const payload = {
         gridSize: Number(el.gridSizeSelect.value),
         freeCenter: el.freeCenterCheckbox.checked,
@@ -1456,14 +1572,14 @@
 
       try {
         const text = await file.text();
+        let importedWords = [];
         if (file.name.toLowerCase().endsWith('.json')) {
           const parsed = JSON.parse(text);
-          const importedWords = Array.isArray(parsed)
+          importedWords = Array.isArray(parsed)
             ? parsed
             : Array.isArray(parsed.words)
               ? parsed.words
               : [];
-          el.wordsTextarea.value = importedWords.join('\n');
           if (parsed && [3, 4, 5].includes(Number(parsed.gridSize))) {
             el.gridSizeSelect.value = String(parsed.gridSize);
           }
@@ -1471,8 +1587,11 @@
             el.freeCenterCheckbox.checked = parsed.freeCenter;
           }
         } else {
-          el.wordsTextarea.value = text;
+          importedWords = parseTextareaWords(text);
         }
+        state.editorWords = parseTextareaWords(importedWords.join('\n'));
+        el.wordsTextarea.value = state.editorWords.join('\n');
+        if (state.editorMode === 'table') renderWordsTable();
         updateWordsEditorValidation();
         showToast('⬆️ Wortliste erfolgreich importiert.');
       } catch {
