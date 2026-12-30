@@ -21,7 +21,8 @@
       canEditWords: false
     },
     mobileTab: 'board',
-    inspectedPlayer: null
+    inspectedPlayer: null,
+    previewCell: null
   };
 
   let eventSource = null;
@@ -164,7 +165,14 @@
     confirmMessage: document.getElementById('confirm-dialog-message'),
     confirmAdminGroup: document.getElementById('confirm-admin-group'),
     confirmAdminPassword: document.getElementById('confirm-admin-password'),
-    confirmOk: document.getElementById('confirm-dialog-ok')
+    confirmOk: document.getElementById('confirm-dialog-ok'),
+
+    previewDialog: document.getElementById('preview-dialog'),
+    previewDialogTitle: document.getElementById('preview-dialog-title'),
+    previewDialogSubtitle: document.getElementById('preview-dialog-subtitle'),
+    previewStatusBadge: document.getElementById('preview-status-badge'),
+    previewText: document.getElementById('preview-text'),
+    btnPreviewToggle: document.getElementById('btn-preview-toggle')
   };
 
   // Fallback for light-dismiss on browsers lacking HTMLDialogElement.closedBy
@@ -275,7 +283,49 @@
     el.btnToggleFireworks.title = running ? 'Feuerwerk pausieren' : 'Feuerwerk starten';
   }
 
-  function renderBoard(gridEl, cells, gridSize, winningCells, interactive) {
+  function openPreviewDialog({ index, cell, winning, interactive, ownerName = null }) {
+    if (!el.previewDialog || !cell) return;
+    state.previewCell = { index, cell, winning, interactive };
+
+    el.previewDialogTitle.textContent = 'Begriffs-Vorschau';
+    el.previewDialogSubtitle.textContent = ownerName
+      ? `Karte von ${ownerName} · Feld #${index + 1}`
+      : `Feld #${index + 1}`;
+    el.previewText.textContent = cell.text;
+
+    if (cell.free) {
+      el.previewStatusBadge.className = 'preview-status-badge is-free';
+      el.previewStatusBadge.textContent = '🥂 Freifeld (automatisch abgehakt)';
+    } else if (winning) {
+      el.previewStatusBadge.className = 'preview-status-badge is-winning';
+      el.previewStatusBadge.textContent = '🏆 Abgehakt · Teil eines BINGOs!';
+    } else if (cell.checked) {
+      el.previewStatusBadge.className = 'preview-status-badge is-checked';
+      el.previewStatusBadge.textContent = '✨ Bereits abgehakt';
+    } else {
+      el.previewStatusBadge.className = 'preview-status-badge';
+      el.previewStatusBadge.textContent = '⏳ Noch nicht abgehakt';
+    }
+
+    if (interactive && !cell.free) {
+      el.btnPreviewToggle.classList.remove('hidden');
+      if (cell.checked) {
+        el.btnPreviewToggle.className = 'btn btn-ghost btn-block';
+        el.btnPreviewToggle.textContent = '↩️ Markierung entfernen';
+      } else {
+        el.btnPreviewToggle.className = 'btn btn-gold btn-block';
+        el.btnPreviewToggle.textContent = '✨ Als abgehakt markieren';
+      }
+    } else {
+      el.btnPreviewToggle.classList.add('hidden');
+    }
+
+    if (!el.previewDialog.open) {
+      el.previewDialog.showModal();
+    }
+  }
+
+  function renderBoard(gridEl, cells, gridSize, winningCells, interactive, ownerName = null) {
     gridEl.style.setProperty('--grid-size', String(gridSize));
     gridEl.dataset.size = String(gridSize);
     gridEl.innerHTML = '';
@@ -283,18 +333,16 @@
     const winningSet = new Set(winningCells || []);
 
     cells.forEach((cell, idx) => {
+      const isWinning = winningSet.has(idx);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bingo-cell';
       if (cell.checked) btn.classList.add('is-checked');
       if (cell.free) btn.classList.add('is-free');
-      if (winningSet.has(idx)) btn.classList.add('is-winning');
+      if (isWinning) btn.classList.add('is-winning');
 
       btn.setAttribute('aria-pressed', String(Boolean(cell.checked)));
       btn.title = cell.text;
-      if (!interactive || cell.free) {
-        btn.disabled = !interactive;
-      }
 
       const textSpan = document.createElement('span');
       textSpan.className = 'bingo-cell-text';
@@ -303,15 +351,79 @@
       const stampSpan = document.createElement('span');
       stampSpan.className = 'bingo-cell-stamp';
       stampSpan.setAttribute('aria-hidden', 'true');
-      stampSpan.textContent = winningSet.has(idx) ? '🏆' : '✨';
+      stampSpan.textContent = isWinning ? '🏆' : '✨';
 
       btn.appendChild(textSpan);
       if (!cell.free) {
         btn.appendChild(stampSpan);
       }
 
-      if (interactive && !cell.free) {
-        btn.addEventListener('click', () => handleToggleCell(idx));
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      if (interactive) {
+        let pressTimer = null;
+        let longPressed = false;
+        let startX = 0;
+        let startY = 0;
+
+        const cancelPress = () => {
+          if (pressTimer !== null) {
+            window.clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+          btn.classList.remove('is-pressing');
+        };
+
+        btn.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          longPressed = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          btn.classList.add('is-pressing');
+          pressTimer = window.setTimeout(() => {
+            pressTimer = null;
+            longPressed = true;
+            btn.classList.remove('is-pressing');
+            if (typeof navigator.vibrate === 'function') {
+              navigator.vibrate(20);
+            }
+            openPreviewDialog({ index: idx, cell, winning: isWinning, interactive: true });
+          }, 420);
+        });
+
+        btn.addEventListener('pointermove', (e) => {
+          if (pressTimer === null) return;
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
+            cancelPress();
+          }
+        });
+
+        btn.addEventListener('pointerup', cancelPress);
+        btn.addEventListener('pointercancel', cancelPress);
+        btn.addEventListener('pointerleave', cancelPress);
+
+        btn.addEventListener('click', (e) => {
+          if (longPressed) {
+            longPressed = false;
+            e.preventDefault();
+            return;
+          }
+          if (!cell.free) {
+            handleToggleCell(idx);
+          } else {
+            openPreviewDialog({ index: idx, cell, winning: isWinning, interactive: true });
+          }
+        });
+      } else {
+        btn.addEventListener('click', () => {
+          openPreviewDialog({
+            index: idx,
+            cell,
+            winning: isWinning,
+            interactive: false,
+            ownerName
+          });
+        });
       }
 
       gridEl.appendChild(btn);
@@ -656,7 +768,7 @@
           ? `🏆 ${p.stats.bingoCount}× BINGO · ${p.stats.checkedCount}/${p.stats.totalCells} Felder`
           : `${p.stats.checkedCount}/${p.stats.totalCells} Felder abgehakt`) + roleNote;
 
-      renderBoard(el.inspectGrid, p.cells, state.gridSize, p.stats.winningCells, false);
+      renderBoard(el.inspectGrid, p.cells, state.gridSize, p.stats.winningCells, false, p.username);
       syncInspectDialogButtons();
       el.inspectDialog.showModal();
     } catch (err) {
@@ -1091,6 +1203,13 @@
     el.btnToggleInspectedEditor.addEventListener('click', () => {
       if (!state.inspectedPlayer) return;
       handleSetPlayerEditor(state.inspectedPlayer.id, !state.inspectedPlayer.canEditWords);
+    });
+
+    el.btnPreviewToggle.addEventListener('click', () => {
+      if (!state.previewCell || !state.previewCell.interactive || state.previewCell.cell.free) return;
+      const targetIndex = state.previewCell.index;
+      el.previewDialog.close();
+      handleToggleCell(targetIndex);
     });
 
     el.btnCelebrate.addEventListener('click', () => {

@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Silvester-Bingo" />
   <title>Silvester-Bingo ✨</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
@@ -133,6 +133,7 @@
             <div id="bingo-header" class="bingo-header" aria-hidden="true"></div>
             <div id="bingo-grid" class="bingo-grid" role="group" aria-label="Dein Silvester-Bingo-Spielfeld"></div>
             <p id="last-tile-feedback" class="last-tile-feedback" aria-live="polite" hidden></p>
+            <p class="board-hint-text">💡 <span class="board-hint-highlight">Tipp:</span> Halte ein Feld länger gedrückt für die Großansicht des Begriffs.</p>
           </div>
         </div>
 
@@ -219,7 +220,7 @@
         <input
           id="quick-word-input"
           type="text"
-          maxlength="80"
+          maxlength="120"
           placeholder="Neues Wort schnell hinzufügen (Enter) …"
           aria-label="Neues Wort hinzufügen"
         />
@@ -329,7 +330,30 @@
     </div>
   </dialog>
 
-  <script src="fireworks.js?v=4" defer></script>
-  <script src="app.js?v=4" defer></script>
+  <!-- Native Modal Dialog: Cell Word Preview on Long-Press -->
+  <dialog id="preview-dialog" class="modal-dialog preview-dialog" closedby="any" aria-labelledby="preview-dialog-title">
+    <div class="modal-header">
+      <div>
+        <h1 id="preview-dialog-title" class="modal-title">Begriffs-Vorschau</h1>
+        <p id="preview-dialog-subtitle" class="muted-sm">Länger gedrückt gehalten</p>
+      </div>
+      <button type="button" class="btn-close" data-close-dialog="preview-dialog" aria-label="Dialog schließen">✕</button>
+    </div>
+    <div class="modal-body preview-modal-body">
+      <div id="preview-status-badge" class="preview-status-badge">⏳ Noch nicht abgehakt</div>
+      <div id="preview-text" class="preview-text-box"></div>
+      <div class="preview-actions">
+        <button id="btn-preview-toggle" type="button" class="btn btn-gold btn-block hidden">
+          ✨ Als abgehakt markieren
+        </button>
+        <button type="button" class="btn btn-ghost btn-block" data-close-dialog="preview-dialog">
+          Schließen
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="fireworks.js?v=5" defer></script>
+  <script src="app.js?v=5" defer></script>
 </body>
 </html>

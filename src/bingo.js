@@ -6,36 +6,35 @@ const ALLOWED_GRID_SIZES = [3, 4, 5];
 const FREE_CELL_LABEL = '🥂 PROST!';
 
 const DEFAULT_WORDS = [
-  'Dinner for One',
-  'Sektkorken knallt',
-  'Countdown verpasst',
-  'Wunderkerze geht aus',
-  'Bleigießen / Wachsgießen',
-  'Raclette-Pfännchen vergessen',
-  'Gute Vorsätze',
-  'Frohes Neues!',
-  'Feuerwerk vom Balkon',
-  'Berliner / Pfannkuchen',
-  'Glücksbringer',
-  'Champagner-Anstoß',
-  'Mitternachts-Umarmung',
-  'Konfetti überall',
-  'Letztes Jahr war so schnell',
-  'Nächstes Jahr mehr Sport',
-  'Fondue-Gabel verloren',
-  'Uhrzeit falsch geschätzt',
-  'Akku fast leer',
-  'Gruppenfoto um 0 Uhr',
-  'Rakete fliegt schief',
-  'Glückskeks-Spruch',
-  'Laute Böller vor 0 Uhr',
-  'Sekt statt Wasser',
-  'Lieblingslied läuft',
-  'Bowle nachfüllen',
-  'Schornsteinfeger-Spruch',
-  'Mitternachts-Snack',
-  'Wetter-Check für 0 Uhr',
-  'Nachbarn stoßen an'
+  'Streit/Dicke Luft',
+  'Jemand schafft es nicht rechtzeitig zum Kotzen auf die Toilette',
+  '2 Personen, die vorher nicht zusammen waren machen rum',
+  'Eine Person schläft bevor das neue Jahr anfängt',
+  'Julian kotzt noch vor Mitternacht',
+  'Jemand zündet den ersten Trichter vor 22 Uhr',
+  'Jemand startet mit komischen Mischen',
+  'Eine Person verlässt vor Mitternacht die Feier',
+  'Jemand schielt nur noch',
+  'Jemand kleckert sich noch vor Mitternacht voll',
+  'Jemand zerstört ausversehen eine Glasflasche',
+  'Jemand bringt eigene Böller mit',
+  'Jemand sagt „Ich bin noch gar nicht betrunken“',
+  'Jemand verschüttet sein Getränk auf eine andere Person',
+  'Jemand trinkt etwas, das er eigentlich nicht trinken wollte',
+  'Zwei Personen verschwinden plötzlich zusammen',
+  'Jemand fragt: „Sind die eigentlich zusammen?“',
+  'Jemand bekommt einen überraschenden Mitternachtskuss',
+  'Jemand erzählt dieselbe Geschichte zweimal',
+  'Jemand vergisst mitten im Satz, was er sagen wollte',
+  'Jemand tanzt komplett alleine',
+  'Jemand verliert ein Kleidungsstück oder Accessoire',
+  'Jemand verwechselt zwei Personen miteinander',
+  'Jemand wünscht schon vor Mitternacht ein frohes neues Jahr',
+  'Jemand verpasst Mitternacht, weil er auf dem Klo ist',
+  'Jemand hat nach Mitternacht plötzlich eine Lebenskrise',
+  'Jemand diskutiert stockbesoffen über ein komplett belangloses Thema',
+  'Jemand fängt an, zu einem Lied mitzusingen, das niemand kennt',
+  'Jemand sagt „Das war\'s jetzt wirklich mit Alkohol“ und trinkt fünf Minuten später weiter'
 ];
 
 function normalizeUsername(raw) {
@@ -65,7 +64,7 @@ function sanitizeWords(rawWords) {
   for (const item of rawWords) {
     if (typeof item !== 'string') continue;
     const cleaned = item.trim().replace(/\s+/g, ' ');
-    if (!cleaned || cleaned.length > 80) continue;
+    if (!cleaned || cleaned.length > 120) continue;
     const key = cleaned.toLocaleLowerCase('de-DE');
     if (seen.has(key)) continue;
     seen.add(key);

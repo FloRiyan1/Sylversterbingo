@@ -46,8 +46,11 @@ test('validateUsername normalizes whitespace and rejects empty/oversized names',
 });
 
 test('sanitizeWords trims, deduplicates case-insensitively, and drops empty entries', () => {
-  const cleaned = sanitizeWords(['  Sekt ', 'sekt', '', '  ', 'Feuerwerk', 'FEUERWERK', 'Raclette']);
-  assert.deepEqual(cleaned, ['Sekt', 'Feuerwerk', 'Raclette']);
+  const longValidWord = 'Jemand sagt „Das war\'s jetzt wirklich mit Alkohol“ und trinkt fünf Minuten später weiter';
+  const tooLongWord = 'x'.repeat(121);
+  const cleaned = sanitizeWords(['  Sekt ', 'sekt', '', '  ', 'Feuerwerk', 'FEUERWERK', 'Raclette', longValidWord, tooLongWord]);
+  assert.deepEqual(cleaned, ['Sekt', 'Feuerwerk', 'Raclette', longValidWord]);
+  assert.equal(DEFAULT_WORDS.length, 29);
 });
 
 test('generateCard creates 5x5 with free center and evaluates rows, cols, diagonals, and full house', () => {
