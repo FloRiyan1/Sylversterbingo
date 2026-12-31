@@ -4,6 +4,7 @@
   const STORAGE_KEY_USER = 'silvester_bingo_username';
   const STORAGE_KEY_TOKENS = 'silvester_bingo_tokens';
   const STORAGE_KEY_HOST_PW = 'silvester_bingo_host_password';
+  const STORAGE_KEY_PEEK_LEARNED = 'silvester_bingo_peek_learned';
 
   const state = {
     round: 1,
@@ -135,6 +136,7 @@
     bingoHeader: document.getElementById('bingo-header'),
     bingoGrid: document.getElementById('bingo-grid'),
     lastTileFeedback: document.getElementById('last-tile-feedback'),
+    boardPeekHint: document.getElementById('board-peek-hint'),
     leaderboardSubtitle: document.getElementById('leaderboard-subtitle'),
     leaderboardList: document.getElementById('leaderboard-list'),
     btnNewRound: document.getElementById('btn-new-round'),
@@ -515,6 +517,12 @@
 
   function showTilePeek({ sourceBtn, gridEl, cell, winning, pointerType }) {
     if (!el.tilePeekLayer || !sourceBtn || !cell) return;
+
+    // Remember that the user discovered hold-to-peek and hide the onboarding tip
+    storageSet(STORAGE_KEY_PEEK_LEARNED, '1');
+    if (el.boardPeekHint) {
+      el.boardPeekHint.hidden = true;
+    }
 
     const tileRect = sourceBtn.getBoundingClientRect();
     const gridRect = gridEl.getBoundingClientRect();
@@ -2136,6 +2144,9 @@
   setupDialogLightDismissFallback();
   bindEvents();
   syncFireworksButton();
+  if (el.boardPeekHint && storageGet(STORAGE_KEY_PEEK_LEARNED) === '1') {
+    el.boardPeekHint.hidden = true;
+  }
   updateCountdown();
   window.setInterval(updateCountdown, 1000);
 
