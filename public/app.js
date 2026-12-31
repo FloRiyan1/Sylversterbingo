@@ -335,6 +335,162 @@
     return hasFree ? total - 1 : total;
   }
 
+  // Smart German Syllable Hyphenation (works for default AND arbitrary custom words)
+  const GERMAN_VOWELS = 'aeiouyäöü';
+  const isGermanVowel = (ch) => GERMAN_VOWELS.includes(ch);
+  const GERMAN_COMPOUND_PARTS = [
+    'überraschenden', 'überraschungs', 'stockbesoffen', 'glücksbringer',
+    'mitternachts', 'überraschung', 'mitternacht', 'schornstein', 'pfannkuchen',
+    'wunderkerze', 'wachsgießen', 'gruppenfoto', 'glasflasche', 'belangloses',
+    'ausversehen', 'verwechselt', 'verschüttet', 'verschwinden', 'mitzusingen',
+    'rechtzeitig', 'lebenskrise', 'champagner', 'bleigießen', 'glückskeks',
+    'sektkorken', 'accessoire', 'eigentlich', 'diskutiert', 'geschichte',
+    'silvester', 'kleidungs', 'countdown', 'feuerwerk', 'pfännchen',
+    'plötzlich', 'betrunken', 'frühstück', 'abschuss', 'raclette',
+    'zusammen', 'einander', 'komplett', 'trichter', 'toilette',
+    'verlässt', 'kleckert', 'zerstört', 'vergisst', 'verliert',
+    'verpasst', 'besoffen', 'konfetti', 'vorsätze', 'nachbarn',
+    'alkohol', 'komischen', 'mischen', 'erzählt', 'wünscht',
+    'getränk', 'minuten', 'konzert', 'raketen', 'freunde', 'familie',
+    'belang', 'glücks', 'lebens', 'gruppen', 'wunder', 'schuss',
+    'zimmer', 'spruch', 'flasche', 'kuchen', 'gießen', 'korken',
+    'bringer', 'stunde', 'minute', 'balkon', 'garten', 'morgen',
+    'wasser', 'rakete', 'böller', 'besuch', 'pfann', 'feuer',
+    'wachs', 'stock', 'rampe', 'stück', 'krise', 'kerze',
+    'nacht', 'party', 'musik', 'tisch', 'abend', 'bowle',
+    'früh', 'werk', 'foto', 'kuss', 'keks'
+  ];
+  const GERMAN_ONSET_2 = new Set([
+    'ch', 'ck', 'ph', 'th', 'qu', 'st', 'sp', 'pf', 'tz',
+    'tr', 'dr', 'br', 'pr', 'kr', 'gr', 'fr', 'bl', 'pl', 'kl', 'gl', 'fl'
+  ]);
+  const GERMAN_CODA_LEFT = new Set(['ng', 'nk', 'ch', 'ck', 'pf', 'tz', 'ts', 'gs', 'ns', 'ds', 'ks', 'fs']);
+  const GERMAN_DIPHTHONGS = new Set(['ie', 'ei', 'eu', 'äu', 'au', 'ai', 'oi', 'aa', 'ee', 'oo']);
+
+  function isBadGermanCut(lower, pos) {
+    const pair = lower.slice(pos - 1, pos + 1);
+    if (pair === 'ch' || pair === 'ck' || pair === 'ph' || pair === 'th' || pair === 'qu') return true;
+    if (lower.slice(pos - 1, pos + 2) === 'sch' || lower.slice(pos - 2, pos + 1) === 'sch') return true;
+    return false;
+  }
+
+  function hyphenateGermanWord(word) {
+    const match = word.match(/^([^A-Za-zÄÖÜäöüß]*)([A-Za-zÄÖÜäöüß]+)([^A-Za-zÄÖÜäöüß]*)$/);
+    if (!match) return word;
+    const [, lead, core, trail] = match;
+    if (core.length < 7) return word;
+
+    const lower = core.toLowerCase();
+    const chosen = [];
+    const canAdd = (pos) => {
+      if (pos < 3 || core.length - pos < 3) return false;
+      if (isBadGermanCut(lower, pos)) return false;
+      return chosen.every((p) => Math.abs(p - pos) >= 3);
+    };
+
+    // 1. Compound & morpheme boundaries (longest parts first so Fugen-s stays on left!)
+    for (const part of GERMAN_COMPOUND_PARTS) {
+      let idx = lower.indexOf(part);
+      while (idx !== -1) {
+        if (canAdd(idx)) chosen.push(idx);
+        const end = idx + part.length;
+        if (canAdd(end)) chosen.push(end);
+        idx = lower.indexOf(part, idx + 1);
+      }
+    }
+
+    // 2. General German V-C*-V syllable rules for arbitrary custom words
+    let i = 0;
+    while (i < lower.length) {
+      if (!isGermanVowel(lower[i])) {
+        i += 1;
+        continue;
+      }
+      let vEnd = i + 1;
+      while (vEnd < lower.length && isGermanVowel(lower[vEnd]) && GERMAN_DIPHTHONGS.has(lower.slice(vEnd - 1, vEnd + 1))) {
+        vEnd += 1;
+      }
+      const cStart = vEnd;
+      let cEnd = cStart;
+      while (cEnd < lower.length && !isGermanVowel(lower[cEnd])) {
+        cEnd += 1;
+      }
+      if (cEnd < lower.length && cEnd > cStart) {
+        const cluster = lower.slice(cStart, cEnd);
+        const cLen = cluster.length;
+        let splitAt = -1;
+        if (cLen === 1) {
+          splitAt = cStart;
+        } else if (cLen === 2) {
+          splitAt = (cluster === 'ch' || cluster === 'ck' || cluster === 'ph' || cluster === 'th' || cluster === 'qu')
+            ? cStart
+            : cStart + 1;
+        } else {
+          const first2 = cluster.slice(0, 2);
+          const last3 = cluster.slice(-3);
+          const last2 = cluster.slice(-2);
+          if (first2[0] === first2[1] || GERMAN_CODA_LEFT.has(first2)) {
+            splitAt = cStart + 2;
+            if (splitAt < cEnd && cluster[2] === 's' && cEnd - splitAt >= 2) {
+              splitAt += 1;
+            }
+          } else if (last3 === 'sch' && cEnd - 3 > cStart) {
+            splitAt = cEnd - 3;
+          } else if (GERMAN_ONSET_2.has(last2) && cEnd - 2 > cStart) {
+            splitAt = cEnd - 2;
+          } else {
+            splitAt = cEnd - 1;
+          }
+        }
+        if (canAdd(splitAt)) chosen.push(splitAt);
+      }
+      i = cEnd;
+    }
+
+    if (chosen.length === 0) return word;
+    chosen.sort((a, b) => a - b);
+
+    let out = '';
+    let prev = 0;
+    for (const pos of chosen) {
+      out += core.slice(prev, pos) + '\u00AD';
+      prev = pos;
+    }
+    out += core.slice(prev);
+    return lead + out + trail;
+  }
+
+  function hyphenateGermanText(text) {
+    return String(text || '')
+      .split(/(\s+|-|\/)/)
+      .map((token) => {
+        if (token === '/') return '/\u200B';
+        if (!token || /^[\s-]+$/.test(token)) return token;
+        return hyphenateGermanWord(token);
+      })
+      .join('');
+  }
+
+  function fitBoardCellFonts(gridEl) {
+    if (!gridEl) return;
+    const cells = gridEl.querySelectorAll('.bingo-cell');
+    for (const btn of cells) {
+      const textSpan = btn.querySelector('.bingo-cell-text');
+      if (!textSpan) continue;
+      textSpan.style.fontSize = '';
+      const maxWidth = btn.clientWidth - 4;
+      if (maxWidth <= 0) continue;
+      if (textSpan.scrollWidth <= maxWidth) continue;
+
+      let sizePx = parseFloat(window.getComputedStyle(textSpan).fontSize) || 11;
+      const minPx = 8;
+      while (textSpan.scrollWidth > maxWidth && sizePx > minPx) {
+        sizePx -= 0.5;
+        textSpan.style.fontSize = `${sizePx}px`;
+      }
+    }
+  }
+
   // Render Helpers
   function syncFireworksButton() {
     const running = window.SilvesterFireworks ? window.SilvesterFireworks.isRunning() : false;
@@ -393,7 +549,7 @@
     if (cell.free) el.tilePeekCard.classList.add('is-free');
     if (winning) el.tilePeekCard.classList.add('is-winning');
 
-    el.tilePeekText.textContent = cell.text;
+    el.tilePeekText.textContent = hyphenateGermanText(cell.text);
     el.tilePeekStamp.textContent = winning ? '🏆' : '✨';
     el.tilePeekStamp.hidden = !cell.checked || cell.free;
 
@@ -523,7 +679,7 @@
 
       const textSpan = document.createElement('span');
       textSpan.className = 'bingo-cell-text';
-      textSpan.textContent = cell.text;
+      textSpan.textContent = cell.free ? cell.text : hyphenateGermanText(cell.text);
 
       const stampSpan = document.createElement('span');
       stampSpan.className = 'bingo-cell-stamp';
@@ -604,6 +760,8 @@
 
       gridEl.appendChild(btn);
     });
+
+    window.requestAnimationFrame(() => fitBoardCellFonts(gridEl));
   }
 
   function renderBingoHeader() {
@@ -2077,6 +2235,10 @@
     window.addEventListener('pointercancel', hideTilePeek);
     window.addEventListener('blur', hideTilePeek);
     window.addEventListener('scroll', hideTilePeek, { passive: true });
+    window.addEventListener('resize', () => {
+      fitBoardCellFonts(el.bingoGrid);
+      if (el.inspectDialog.open) fitBoardCellFonts(el.inspectGrid);
+    });
 
     // Stealth Host-Login: 3x tap/click on "Silvester-Bingo" title within 1.2s
     let titleTapCount = 0;
