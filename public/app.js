@@ -836,11 +836,23 @@
     el.showsPlayerAlts.innerHTML = '';
     if (alternates.length > 1) {
       el.showsPlayerAlts.classList.remove('hidden');
-      alternates.forEach((alt, idx) => {
+      alternates.forEach((alt) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = alt.videoId === stream.videoId ? 'shows-alt-btn is-active' : 'shows-alt-btn';
-        btn.textContent = `${alt.isLive ? '🔴' : '▶'} Stream ${idx + 1} (${alt.viewsLabel})`;
+
+        const left = document.createElement('span');
+        left.className = 'shows-alt-main';
+        const loc = alt.locationLabel || title;
+        const channelSuffix = alt.channel ? ` · ${alt.channel}` : '';
+        left.textContent = `${alt.isLive ? '🔴' : '▶'} ${loc}${channelSuffix}`;
+
+        const right = document.createElement('span');
+        right.className = 'shows-alt-views';
+        right.textContent = alt.viewsLabel;
+
+        btn.append(left, right);
+        btn.title = alt.title || loc;
         btn.addEventListener('click', () => {
           openShowsPlayer({ title, subtitle, stream: alt, alternates });
         });

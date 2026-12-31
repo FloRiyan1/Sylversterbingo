@@ -484,10 +484,12 @@ test('shows service parses view counts, matches global cities, and serves /api/s
     const sydney = data.shows.find((s) => s.id === 'sydney');
     assert.equal(sydney.hasLive, true);
     assert.equal(sydney.primaryStream.videoId, 'TESTSYD0001');
+    assert.equal(sydney.primaryStream.locationLabel, '🇦🇺 Sydney Harbour');
     assert.equal(sydney.topViews, 12500);
 
     const dubai = data.shows.find((s) => s.id === 'dubai');
     assert.equal(dubai.primaryStream.videoId, 'TESTDUB0002');
+    assert.equal(dubai.primaryStream.locationLabel, '🇦🇪 Burj Khalifa, Dubai');
     assert.equal(dubai.topViews, 2100000);
   } finally {
     handler.closeAllStreams();

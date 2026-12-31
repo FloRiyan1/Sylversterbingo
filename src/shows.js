@@ -305,6 +305,66 @@ async function fetchYoutubeSearch(query, { liveOnly = false, fetchImpl = fetch }
   }
 }
 
+const STREAM_LOCATION_PATTERNS = [
+  { label: 'Sydney Harbour', flag: '🇦🇺', patterns: ['sydney harbour', 'harbour bridge', 'opera house'] },
+  { label: 'Sydney', flag: '🇦🇺', patterns: ['sydney'] },
+  { label: 'Auckland', flag: '🇳🇿', patterns: ['auckland', 'sky tower'] },
+  { label: 'Neuseeland', flag: '🇳🇿', patterns: ['new zealand', 'neuseeland'] },
+  { label: 'Australien', flag: '🇦🇺', patterns: ['australia', 'australien'] },
+  { label: 'Burj Khalifa, Dubai', flag: '🇦🇪', patterns: ['burj khalifa'] },
+  { label: 'Dubai', flag: '🇦🇪', patterns: ['dubai', 'emaar', 'uae'] },
+  { label: 'Times Square, New York', flag: '🇺🇸', patterns: ['times square', 'ball drop'] },
+  { label: 'New York', flag: '🇺🇸', patterns: ['new york', 'nyc'] },
+  { label: 'Las Vegas', flag: '🇺🇸', patterns: ['las vegas'] },
+  { label: 'Rio (Copacabana)', flag: '🇧🇷', patterns: ['copacabana', 'rio de janeiro', 'rio '] },
+  { label: 'Brasilien', flag: '🇧🇷', patterns: ['brazil', 'brasil'] },
+  { label: 'London Eye', flag: '🇬🇧', patterns: ['london eye', 'big ben'] },
+  { label: 'London', flag: '🇬🇧', patterns: ['london'] },
+  { label: 'Edinburgh', flag: '🏴󠁧󠁢󠁳󠁣󠁴󠁿', patterns: ['edinburgh', 'hogmanay'] },
+  { label: 'Berlin (Brandenburger Tor)', flag: '🇩🇪', patterns: ['brandenburger tor', 'brandenburg gate'] },
+  { label: 'Berlin', flag: '🇩🇪', patterns: ['berlin'] },
+  { label: 'Deutschland', flag: '🇩🇪', patterns: ['deutschland', 'germany'] },
+  { label: 'Paris (Arc de Triomphe)', flag: '🇫🇷', patterns: ['arc de triomphe', 'champs'] },
+  { label: 'Paris', flag: '🇫🇷', patterns: ['paris', 'eiffel'] },
+  { label: 'Wien', flag: '🇦🇹', patterns: ['vienna', 'wien'] },
+  { label: 'Zürich', flag: '🇨🇭', patterns: ['zurich', 'zürich'] },
+  { label: 'Taipei 101', flag: '🇹🇼', patterns: ['taipei 101'] },
+  { label: 'Taipei', flag: '🇹🇼', patterns: ['taipei'] },
+  { label: 'Taiwan', flag: '🇹🇼', patterns: ['taiwan'] },
+  { label: 'Hongkong', flag: '🇭🇰', patterns: ['hong kong', 'victoria harbour'] },
+  { label: 'Singapur (Marina Bay)', flag: '🇸🇬', patterns: ['marina bay'] },
+  { label: 'Singapur', flag: '🇸🇬', patterns: ['singapore', 'singapur'] },
+  { label: 'Tokio', flag: '🇯🇵', patterns: ['tokyo', 'tokio', 'shibuya'] },
+  { label: 'Japan', flag: '🇯🇵', patterns: ['japan'] },
+  { label: 'Seoul', flag: '🇰🇷', patterns: ['seoul', 'korea'] },
+  { label: 'Bangkok', flag: '🇹🇭', patterns: ['bangkok', 'thailand'] },
+  { label: 'Kuala Lumpur', flag: '🇲🇾', patterns: ['kuala lumpur', 'malaysia', 'petronas'] },
+  { label: 'Philippinen', flag: '🇵🇭', patterns: ['philippines', 'manila', 'philippinen'] },
+  { label: 'China', flag: '🇨🇳', patterns: ['china', 'beijing', 'shanghai'] },
+  { label: 'Indien', flag: '🇮🇳', patterns: ['india', 'mumbai', 'delhi'] }
+];
+
+function detectStreamLocationLabel(video, fallbackLabel = '🌍 Weltweit') {
+  const haystack = `${video.title || ''} ${video.channel || ''}`.toLowerCase();
+  const matched = [];
+  const usedFlags = new Set();
+
+  for (const entry of STREAM_LOCATION_PATTERNS) {
+    if (entry.patterns.some((p) => haystack.includes(p))) {
+      // Avoid redundant country+city from the same flag (e.g. Sydney Harbour + Sydney + Australien)
+      if (usedFlags.has(entry.flag)) continue;
+      usedFlags.add(entry.flag);
+      matched.push(`${entry.flag} ${entry.label}`);
+      if (matched.length >= 3) break;
+    }
+  }
+
+  if (matched.length > 0) {
+    return matched.join(' · ');
+  }
+  return fallbackLabel;
+}
+
 function matchVideoToCityId(video) {
   const haystack = `${video.title} ${video.channel}`.toLowerCase();
   // Try specific cities first (exclude 'global' catch-all)
@@ -418,7 +478,12 @@ function createShowsService({ fetchImpl = fetch } = {}) {
     }
 
     const shows = GLOBAL_SHOWS_CATALOG.map((meta) => {
-      const streams = streamsByCity.get(meta.id) || [];
+      const rawStreams = streamsByCity.get(meta.id) || [];
+      const fallbackLoc = `${meta.flag} ${meta.city}`;
+      const streams = rawStreams.map((s) => ({
+        ...s,
+        locationLabel: detectStreamLocationLabel(s, fallbackLoc)
+      }));
       const primary = streams[0] || null;
       const liveStreamsCount = streams.filter((s) => s.isLive).length;
       const totalViews = streams.reduce((sum, s) => sum + (s.viewsCount || 0), 0);
@@ -457,7 +522,10 @@ function createShowsService({ fetchImpl = fetch } = {}) {
       liveTotal: allVideos.filter((v) => v.isLive).length,
       regions: ['Alle', 'Gerade LIVE', 'Europa', 'Naher Osten', 'Asien & Ozeanien', 'Amerika', 'Weltweit'],
       shows,
-      topStreams: allVideos.slice(0, 12)
+      topStreams: allVideos.slice(0, 12).map((s) => ({
+        ...s,
+        locationLabel: detectStreamLocationLabel(s, '🌍 Weltweit')
+      }))
     };
 
     cache = payload;
@@ -501,6 +569,7 @@ module.exports = {
   parseCountText,
   formatGermanViews,
   extractVideosFromYoutubeHtml,
+  detectStreamLocationLabel,
   matchVideoToCityId,
   computeCityMidnightInfo,
   createShowsService
