@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { URL } = require('node:url');
 const { usernameToId, DEFAULT_WORDS } = require('./bingo');
+const { createShowsService } = require('./shows');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_BODY_BYTES = 512 * 1024;
@@ -73,8 +74,9 @@ function getPlayerToken(req, body = null) {
   return '';
 }
 
-function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) {
+function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '', showsService = null }) {
   const sseClients = new Set();
+  const shows = showsService || createShowsService();
 
   function broadcast(eventName, payload) {
     const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -232,6 +234,14 @@ function createApp({ store, adminPassword = process.env.ADMIN_PASSWORD || '' }) 
           return;
         }
         sendJson(res, 200, { ok: true, isHost: true });
+        return;
+      }
+
+      // Global NYE Fireworks & Shows feed (cached live discovery + catalog)
+      if (method === 'GET' && pathname === '/api/shows') {
+        const forceRefresh = url.searchParams.get('refresh') === '1';
+        const data = await shows.getShows({ forceRefresh });
+        sendJson(res, 200, data);
         return;
       }
 

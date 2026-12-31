@@ -22,8 +22,15 @@
       canEditWords: false
     },
     mobileTab: 'board',
+    activeView: 'bingo',
     inspectedPlayer: null,
-    editorWords: []
+    editorWords: [],
+    showsData: null,
+    showsLoading: false,
+    showsSort: 'views',
+    showsGroupMode: 'region',
+    showsRegionFilter: 'Alle',
+    activeStream: null
   };
 
   let eventSource = null;
@@ -98,6 +105,8 @@
     roundBadge: document.getElementById('round-badge'),
     countdownLabel: document.getElementById('countdown-label'),
     countdownValue: document.getElementById('countdown-value'),
+    btnToggleShows: document.getElementById('btn-toggle-shows'),
+    showsToggleLabel: document.getElementById('shows-toggle-label'),
     btnOpenWords: document.getElementById('btn-open-words'),
     btnManageEditors: document.getElementById('btn-manage-editors'),
     btnToggleFireworks: document.getElementById('btn-toggle-fireworks'),
@@ -132,9 +141,32 @@
     mobileNav: document.getElementById('mobile-nav'),
     navTabBoard: document.getElementById('nav-tab-board'),
     navTabLeaderboard: document.getElementById('nav-tab-leaderboard'),
+    navTabShows: document.getElementById('nav-tab-shows'),
     navPlayerCount: document.getElementById('nav-player-count'),
     navOpenWords: document.getElementById('nav-open-words'),
     navManageEditors: document.getElementById('nav-manage-editors'),
+
+    showsSection: document.getElementById('shows-section'),
+    showsLivePill: document.getElementById('shows-live-pill'),
+    showsSubtitle: document.getElementById('shows-subtitle'),
+    btnRefreshShows: document.getElementById('btn-refresh-shows'),
+    btnShowsBack: document.getElementById('btn-shows-back'),
+    showsSortSelect: document.getElementById('shows-sort-select'),
+    showsGroupSelect: document.getElementById('shows-group-select'),
+    showsRegionChips: document.getElementById('shows-region-chips'),
+    showsPlayerCard: document.getElementById('shows-player-card'),
+    showsPlayerTitle: document.getElementById('shows-player-title'),
+    showsPlayerInfo: document.getElementById('shows-player-info'),
+    showsPlayerYtLink: document.getElementById('shows-player-yt-link'),
+    btnClosePlayer: document.getElementById('btn-close-player'),
+    showsPlayerIframe: document.getElementById('shows-player-iframe'),
+    showsPlayerAlts: document.getElementById('shows-player-alts'),
+    showsLoading: document.getElementById('shows-loading'),
+    showsError: document.getElementById('shows-error'),
+    showsGroupsContainer: document.getElementById('shows-groups-container'),
+    showsTopStreamsSection: document.getElementById('shows-top-streams-section'),
+    showsTopStreamsCount: document.getElementById('shows-top-streams-count'),
+    showsTopStreamsGrid: document.getElementById('shows-top-streams-grid'),
 
     wordsDialog: document.getElementById('words-dialog'),
     wordsForm: document.getElementById('words-form'),
@@ -713,21 +745,454 @@
     }
   }
 
+  function syncMobileNavActive() {
+    const isShows = state.activeView === 'shows';
+    const isBoard = !isShows && state.mobileTab === 'board';
+    const isLeaderboard = !isShows && state.mobileTab === 'leaderboard';
+
+    el.navTabBoard.classList.toggle('is-active', isBoard);
+    el.navTabLeaderboard.classList.toggle('is-active', isLeaderboard);
+    el.navTabShows.classList.toggle('is-active', isShows);
+
+    el.navTabBoard.removeAttribute('aria-current');
+    el.navTabLeaderboard.removeAttribute('aria-current');
+    el.navTabShows.removeAttribute('aria-current');
+    if (isBoard) el.navTabBoard.setAttribute('aria-current', 'page');
+    else if (isLeaderboard) el.navTabLeaderboard.setAttribute('aria-current', 'page');
+    else if (isShows) el.navTabShows.setAttribute('aria-current', 'page');
+  }
+
   function setMobileTab(tab) {
+    if (tab === 'shows') {
+      setActiveView('shows');
+      return;
+    }
     state.mobileTab = tab === 'leaderboard' ? 'leaderboard' : 'board';
     el.gameSection.dataset.mobileTab = state.mobileTab;
-
-    const isBoard = state.mobileTab === 'board';
-    el.navTabBoard.classList.toggle('is-active', isBoard);
-    el.navTabLeaderboard.classList.toggle('is-active', !isBoard);
-    if (isBoard) {
-      el.navTabBoard.setAttribute('aria-current', 'page');
-      el.navTabLeaderboard.removeAttribute('aria-current');
-    } else {
-      el.navTabLeaderboard.setAttribute('aria-current', 'page');
-      el.navTabBoard.removeAttribute('aria-current');
-    }
+    setActiveView('bingo');
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function setActiveView(view) {
+    state.activeView = view === 'shows' ? 'shows' : 'bingo';
+    const isShows = state.activeView === 'shows';
+
+    el.showsToggleLabel.textContent = isShows ? 'Zum Bingo' : 'Welt-Shows';
+    syncMobileNavActive();
+    renderViewVisibility();
+
+    if (isShows && !state.showsData && !state.showsLoading) {
+      loadShows(false);
+    }
+  }
+
+  function renderViewVisibility() {
+    const isShows = state.activeView === 'shows';
+    el.showsSection.classList.toggle('hidden', !isShows);
+
+    if (isShows) {
+      el.joinSection.classList.add('hidden');
+      el.gameSection.classList.add('hidden');
+      if (state.player) {
+        el.mobileNav.classList.remove('hidden');
+        document.body.classList.add('has-mobile-nav');
+      } else {
+        el.mobileNav.classList.add('hidden');
+        document.body.classList.remove('has-mobile-nav');
+      }
+      return;
+    }
+
+    if (!state.player) {
+      el.joinSection.classList.remove('hidden');
+      el.gameSection.classList.add('hidden');
+      el.mobileNav.classList.add('hidden');
+      document.body.classList.remove('has-mobile-nav');
+    } else {
+      el.joinSection.classList.add('hidden');
+      el.gameSection.classList.remove('hidden');
+      el.mobileNav.classList.remove('hidden');
+      document.body.classList.add('has-mobile-nav');
+    }
+  }
+
+  // Global NYE Shows Player & Renderer
+  function closeShowsPlayer() {
+    state.activeStream = null;
+    el.showsPlayerIframe.src = 'about:blank';
+    el.showsPlayerCard.classList.add('hidden');
+  }
+
+  function openShowsPlayer({ title, subtitle, stream, alternates = [] }) {
+    if (!stream || !stream.embedUrl) return;
+    state.activeStream = stream;
+    el.showsPlayerTitle.textContent = title;
+    el.showsPlayerInfo.textContent = [subtitle, stream.channel, stream.viewsLabel]
+      .filter(Boolean)
+      .join(' · ');
+    el.showsPlayerYtLink.href = stream.watchUrl;
+    el.showsPlayerIframe.src = stream.embedUrl;
+
+    el.showsPlayerAlts.innerHTML = '';
+    if (alternates.length > 1) {
+      el.showsPlayerAlts.classList.remove('hidden');
+      alternates.forEach((alt, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = alt.videoId === stream.videoId ? 'shows-alt-btn is-active' : 'shows-alt-btn';
+        btn.textContent = `${alt.isLive ? '🔴' : '▶'} Stream ${idx + 1} (${alt.viewsLabel})`;
+        btn.addEventListener('click', () => {
+          openShowsPlayer({ title, subtitle, stream: alt, alternates });
+        });
+        el.showsPlayerAlts.appendChild(btn);
+      });
+    } else {
+      el.showsPlayerAlts.classList.add('hidden');
+    }
+
+    el.showsPlayerCard.classList.remove('hidden');
+    el.showsPlayerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function sortShowsList(shows) {
+    const arr = shows.slice();
+    if (state.showsSort === 'scale') {
+      arr.sort((a, b) => (b.scaleScore - a.scaleScore) || (b.topViews - a.topViews));
+    } else if (state.showsSort === 'midnight') {
+      const rankMidnight = (s) => {
+        const m = s.midnight;
+        if (!m) return 999999999;
+        if (m.status === 'now') return -1000000;
+        if (m.status === 'upcoming') return m.msUntilMidnight;
+        if (m.status === 'global') return 500000000;
+        return 800000000 + Math.abs(m.msUntilMidnight);
+      };
+      arr.sort((a, b) => rankMidnight(a) - rankMidnight(b));
+    } else {
+      // Default: views & live viewers
+      arr.sort((a, b) => {
+        if (a.hasLive !== b.hasLive) return a.hasLive ? -1 : 1;
+        if (b.topViews !== a.topViews) return b.topViews - a.topViews;
+        return b.scaleScore - a.scaleScore;
+      });
+    }
+    return arr;
+  }
+
+  function createShowCardElement(show) {
+    const card = document.createElement('article');
+    card.className = show.hasLive ? 'show-card is-live' : 'show-card';
+
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'show-thumb-wrap';
+
+    if (show.primaryStream && show.primaryStream.thumbnail) {
+      const img = document.createElement('img');
+      img.className = 'show-thumb-img';
+      img.src = show.primaryStream.thumbnail;
+      img.alt = `${show.city} Silvester-Feuerwerk`;
+      img.loading = 'lazy';
+      thumbWrap.appendChild(img);
+    } else {
+      const fallback = document.createElement('div');
+      fallback.className = 'show-thumb-fallback';
+      const flagSpan = document.createElement('span');
+      flagSpan.textContent = show.flag;
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = show.city;
+      fallback.append(flagSpan, labelSpan);
+      thumbWrap.appendChild(fallback);
+    }
+
+    const topLeft = document.createElement('span');
+    topLeft.className = show.hasLive ? 'show-badge-top-left badge-live' : 'show-badge-top-left';
+    topLeft.textContent = show.hasLive
+      ? `🔴 LIVE${show.liveStreamsCount > 1 ? ` (${show.liveStreamsCount})` : ''}`
+      : show.primaryStream
+        ? '▶ Highlight'
+        : '🔍 Suche';
+
+    const topRight = document.createElement('span');
+    topRight.className = 'show-badge-top-right';
+    topRight.textContent = show.topViewsLabel;
+
+    thumbWrap.append(topLeft, topRight);
+
+    if (show.midnight && show.midnight.statusLabel) {
+      const bottomLeft = document.createElement('span');
+      bottomLeft.className = 'show-badge-bottom-left';
+      bottomLeft.textContent = show.midnight.statusLabel;
+      thumbWrap.appendChild(bottomLeft);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'show-card-body';
+
+    const heading = document.createElement('h4');
+    heading.className = 'show-card-heading';
+    heading.textContent = `${show.flag} ${show.city} · ${show.country}`;
+
+    const venue = document.createElement('p');
+    venue.className = 'show-card-venue';
+    venue.textContent = show.venue;
+
+    const scaleRow = document.createElement('div');
+    scaleRow.className = 'show-scale-row';
+    const scalePill = document.createElement('span');
+    scalePill.className = 'pill pill-gold';
+    scalePill.textContent = `🎆 ${show.scaleTier}`;
+    const scaleInfo = document.createElement('span');
+    scaleInfo.className = 'show-scale-info';
+    scaleInfo.textContent = show.scaleInfo;
+    scaleRow.append(scalePill, scaleInfo);
+
+    body.append(heading, venue, scaleRow);
+
+    if (show.primaryStream && show.primaryStream.title) {
+      const streamTitle = document.createElement('p');
+      streamTitle.className = 'show-card-stream-title';
+      streamTitle.textContent = show.primaryStream.title;
+      body.appendChild(streamTitle);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'show-card-actions';
+
+    if (show.primaryStream) {
+      const watchBtn = document.createElement('button');
+      watchBtn.type = 'button';
+      watchBtn.className = 'btn btn-primary btn-sm btn-watch';
+      watchBtn.textContent = show.hasLive ? '▶ Live ansehen' : '▶ Direkt ansehen';
+      watchBtn.addEventListener('click', () => {
+        openShowsPlayer({
+          title: `${show.flag} ${show.city} — ${show.venue}`,
+          subtitle: show.scaleInfo,
+          stream: show.primaryStream,
+          alternates: show.streams
+        });
+      });
+
+      const ytLink = document.createElement('a');
+      ytLink.className = 'btn btn-ghost btn-sm';
+      ytLink.href = show.primaryStream.watchUrl;
+      ytLink.target = '_blank';
+      ytLink.rel = 'noopener noreferrer';
+      ytLink.title = 'Auf YouTube öffnen';
+      ytLink.textContent = '↗';
+
+      actions.append(watchBtn, ytLink);
+    } else {
+      const searchLink = document.createElement('a');
+      searchLink.className = 'btn btn-gold btn-sm btn-watch';
+      searchLink.href = show.youtubeSearchUrl;
+      searchLink.target = '_blank';
+      searchLink.rel = 'noopener noreferrer';
+      searchLink.textContent = '🔍 Streams auf YouTube öffnen ↗';
+      actions.appendChild(searchLink);
+    }
+
+    body.appendChild(actions);
+    card.append(thumbWrap, body);
+    return card;
+  }
+
+  function createRawStreamCard(stream) {
+    const card = document.createElement('article');
+    card.className = stream.isLive ? 'show-card is-live' : 'show-card';
+
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'show-thumb-wrap';
+    const img = document.createElement('img');
+    img.className = 'show-thumb-img';
+    img.src = stream.thumbnail;
+    img.alt = stream.title;
+    img.loading = 'lazy';
+
+    const topLeft = document.createElement('span');
+    topLeft.className = stream.isLive ? 'show-badge-top-left badge-live' : 'show-badge-top-left';
+    topLeft.textContent = stream.isLive ? '🔴 LIVE' : (stream.duration || '▶ Video');
+
+    const topRight = document.createElement('span');
+    topRight.className = 'show-badge-top-right';
+    topRight.textContent = stream.viewsLabel;
+
+    thumbWrap.append(img, topLeft, topRight);
+
+    const body = document.createElement('div');
+    body.className = 'show-card-body';
+
+    const heading = document.createElement('h4');
+    heading.className = 'show-card-heading';
+    heading.textContent = stream.title;
+
+    const channel = document.createElement('p');
+    channel.className = 'show-card-venue';
+    channel.textContent = stream.channel || 'YouTube';
+
+    const actions = document.createElement('div');
+    actions.className = 'show-card-actions';
+
+    const watchBtn = document.createElement('button');
+    watchBtn.type = 'button';
+    watchBtn.className = 'btn btn-primary btn-sm btn-watch';
+    watchBtn.textContent = stream.isLive ? '▶ Live ansehen' : '▶ Ansehen';
+    watchBtn.addEventListener('click', () => {
+      openShowsPlayer({
+        title: stream.title,
+        subtitle: stream.channel,
+        stream,
+        alternates: [stream]
+      });
+    });
+
+    const ytLink = document.createElement('a');
+    ytLink.className = 'btn btn-ghost btn-sm';
+    ytLink.href = stream.watchUrl;
+    ytLink.target = '_blank';
+    ytLink.rel = 'noopener noreferrer';
+    ytLink.textContent = '↗';
+
+    actions.append(watchBtn, ytLink);
+    body.append(heading, channel, actions);
+    card.append(thumbWrap, body);
+    return card;
+  }
+
+  function renderShows() {
+    const data = state.showsData;
+    if (!data) return;
+
+    if (data.liveTotal > 0) {
+      el.showsLivePill.textContent = `🔴 ${data.liveTotal} Live-Streams`;
+      el.showsLivePill.classList.remove('hidden');
+    } else {
+      el.showsLivePill.classList.add('hidden');
+    }
+
+    el.showsRegionChips.innerHTML = '';
+    const regions = data.regions || ['Alle'];
+    for (const region of regions) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = state.showsRegionFilter === region ? 'shows-chip is-active' : 'shows-chip';
+      chip.textContent = region === 'Alle'
+        ? '🌍 Alle'
+        : region === 'Gerade LIVE'
+          ? '🔴 Gerade LIVE'
+          : region;
+      chip.addEventListener('click', () => {
+        state.showsRegionFilter = region;
+        renderShows();
+      });
+      el.showsRegionChips.appendChild(chip);
+    }
+
+    let filtered = data.shows || [];
+    if (state.showsRegionFilter === 'Gerade LIVE') {
+      filtered = filtered.filter((s) => s.hasLive);
+    } else if (state.showsRegionFilter !== 'Alle') {
+      filtered = filtered.filter((s) => s.region === state.showsRegionFilter);
+    }
+
+    const sorted = sortShowsList(filtered);
+    el.showsGroupsContainer.innerHTML = '';
+
+    if (sorted.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'glass-card shows-empty-state';
+      empty.textContent = 'Für diesen Filter wurden gerade keine Shows gefunden. Wähle „Alle“ oder klicke auf „Aktualisieren“.';
+      el.showsGroupsContainer.appendChild(empty);
+    } else if (state.showsGroupMode === 'region' && state.showsRegionFilter === 'Alle') {
+      const regionOrder = ['Weltweit', 'Europa', 'Naher Osten', 'Asien & Ozeanien', 'Amerika'];
+      const regionIcons = {
+        Weltweit: '🌍',
+        Europa: '🇪🇺',
+        'Naher Osten': '🇦🇪',
+        'Asien & Ozeanien': '🌏',
+        Amerika: '🌎'
+      };
+      const grouped = new Map();
+      for (const show of sorted) {
+        if (!grouped.has(show.region)) grouped.set(show.region, []);
+        grouped.get(show.region).push(show);
+      }
+
+      for (const regionName of regionOrder) {
+        const items = grouped.get(regionName);
+        if (!items || items.length === 0) continue;
+
+        const groupEl = document.createElement('div');
+        groupEl.className = 'shows-group';
+
+        const header = document.createElement('div');
+        header.className = 'shows-group-header';
+        const title = document.createElement('h3');
+        title.className = 'shows-group-title';
+        title.textContent = `${regionIcons[regionName] || '🎆'} ${regionName}`;
+        const badge = document.createElement('span');
+        badge.className = 'pill pill-subtle';
+        badge.textContent = items.length === 1 ? '1 Show' : `${items.length} Shows`;
+        header.append(title, badge);
+
+        const grid = document.createElement('div');
+        grid.className = 'shows-grid';
+        for (const show of items) {
+          grid.appendChild(createShowCardElement(show));
+        }
+
+        groupEl.append(header, grid);
+        el.showsGroupsContainer.appendChild(groupEl);
+      }
+    } else {
+      const grid = document.createElement('div');
+      grid.className = 'shows-grid';
+      for (const show of sorted) {
+        grid.appendChild(createShowCardElement(show));
+      }
+      el.showsGroupsContainer.appendChild(grid);
+    }
+
+    // Raw top live streams worldwide
+    const topStreams = data.topStreams || [];
+    if (topStreams.length > 0 && (state.showsRegionFilter === 'Alle' || state.showsRegionFilter === 'Gerade LIVE')) {
+      const visibleTop = state.showsRegionFilter === 'Gerade LIVE'
+        ? topStreams.filter((s) => s.isLive)
+        : topStreams;
+      el.showsTopStreamsSection.classList.toggle('hidden', visibleTop.length === 0);
+      el.showsTopStreamsCount.textContent = `${visibleTop.length} Streams`;
+      el.showsTopStreamsGrid.innerHTML = '';
+      for (const stream of visibleTop) {
+        el.showsTopStreamsGrid.appendChild(createRawStreamCard(stream));
+      }
+    } else {
+      el.showsTopStreamsSection.classList.add('hidden');
+    }
+  }
+
+  async function loadShows(forceRefresh = false) {
+    state.showsLoading = true;
+    el.showsError.hidden = true;
+    el.btnRefreshShows.disabled = true;
+    if (!state.showsData) {
+      el.showsLoading.classList.remove('hidden');
+    }
+
+    try {
+      const query = forceRefresh ? '?refresh=1' : '';
+      const data = await api(`/api/shows${query}`);
+      state.showsData = data;
+      renderShows();
+      if (forceRefresh) {
+        showToast(`🌍 Welt-Shows aktualisiert (${data.liveTotal} Live-Streams).`);
+      }
+    } catch (err) {
+      el.showsError.textContent = `Shows konnten nicht geladen werden: ${err.message}`;
+      el.showsError.hidden = false;
+    } finally {
+      state.showsLoading = false;
+      el.showsLoading.classList.add('hidden');
+      el.btnRefreshShows.disabled = false;
+    }
   }
 
   function renderAll() {
@@ -755,18 +1220,12 @@
       el.wordsDialog.close();
     }
 
+    renderViewVisibility();
+    syncMobileNavActive();
+
     if (!state.player) {
-      el.joinSection.classList.remove('hidden');
-      el.gameSection.classList.add('hidden');
-      el.mobileNav.classList.add('hidden');
-      document.body.classList.remove('has-mobile-nav');
       return;
     }
-
-    el.joinSection.classList.add('hidden');
-    el.gameSection.classList.remove('hidden');
-    el.mobileNav.classList.remove('hidden');
-    document.body.classList.add('has-mobile-nav');
 
     const p = state.player;
     const stats = p.stats;
@@ -1413,10 +1872,26 @@
       joinWithUsername(el.usernameInput.value, el.joinError);
     });
 
+    el.btnToggleShows.addEventListener('click', () => {
+      setActiveView(state.activeView === 'shows' ? 'bingo' : 'shows');
+    });
+    el.btnShowsBack.addEventListener('click', () => setActiveView('bingo'));
+    el.btnRefreshShows.addEventListener('click', () => loadShows(true));
+    el.btnClosePlayer.addEventListener('click', closeShowsPlayer);
+    el.showsSortSelect.addEventListener('change', () => {
+      state.showsSort = el.showsSortSelect.value;
+      renderShows();
+    });
+    el.showsGroupSelect.addEventListener('change', () => {
+      state.showsGroupMode = el.showsGroupSelect.value;
+      renderShows();
+    });
+
     el.btnOpenWords.addEventListener('click', openWordsDialog);
     el.btnManageEditors.addEventListener('click', openEditorsDialog);
     el.navTabBoard.addEventListener('click', () => setMobileTab('board'));
     el.navTabLeaderboard.addEventListener('click', () => setMobileTab('leaderboard'));
+    el.navTabShows.addEventListener('click', () => setMobileTab('shows'));
     el.navOpenWords.addEventListener('click', openWordsDialog);
     el.navManageEditors.addEventListener('click', openEditorsDialog);
     el.btnShuffleMine.addEventListener('click', handleShuffleMyBoard);

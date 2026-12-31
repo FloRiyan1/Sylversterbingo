@@ -16,6 +16,13 @@ const {
 } = require('../src/bingo');
 const { BingoStore } = require('../src/store');
 const { createApp } = require('../src/app');
+const {
+  parseCountText,
+  formatGermanViews,
+  matchVideoToCityId,
+  computeCityMidnightInfo,
+  createShowsService
+} = require('../src/shows');
 
 async function createTempDataFile() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'silvester-bingo-test-'));
@@ -395,6 +402,93 @@ test('HTTP API with ADMIN_PASSWORD requires Host password instead of first-login
       body: JSON.stringify({ words: customWords, gridSize: 3, freeCenter: true, resetRound: true })
     });
     assert.equal(editAsUnlocked.status, 200);
+  } finally {
+    handler.closeAllStreams();
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('shows service parses view counts, matches global cities, and serves /api/shows', async () => {
+  assert.equal(parseCountText('8,991 watching'), 8991);
+  assert.equal(parseCountText('1.4M views'), 1400000);
+  assert.equal(parseCountText('250K views'), 250000);
+  assert.equal(parseCountText('12.345 Aufrufe'), 12345);
+  assert.equal(formatGermanViews(8991, true), '8.991 Zuschauer live');
+  assert.equal(formatGermanViews(1400000, false), '1,4 Mio. Aufrufe');
+
+  assert.equal(matchVideoToCityId({ title: 'Sydney Harbour Bridge Fireworks LIVE', channel: 'ABC' }), 'sydney');
+  assert.equal(matchVideoToCityId({ title: 'Burj Khalifa Dubai Laser Show 2027', channel: 'Emaar' }), 'dubai');
+  assert.equal(matchVideoToCityId({ title: 'Brandenburger Tor Berlin Silvester', channel: 'ZDF' }), 'berlin');
+  assert.equal(matchVideoToCityId({ title: 'Global New Year Celebrations Worldwide', channel: 'News' }), 'global');
+
+  const sampleMidnight = computeCityMidnightInfo(11, new Date('2026-12-31T13:02:00Z'));
+  assert.equal(sampleMidnight.status, 'now');
+
+  const fakeYtJson = {
+    contents: {
+      twoColumnSearchResultsRenderer: {
+        primaryContents: {
+          sectionListRenderer: {
+            contents: [
+              {
+                itemSectionRenderer: {
+                  contents: [
+                    {
+                      videoRenderer: {
+                        videoId: 'TESTSYD0001',
+                        title: { runs: [{ text: 'LIVE Sydney Harbour Fireworks 2027' }] },
+                        ownerText: { runs: [{ text: 'ABC News' }] },
+                        viewCountText: { runs: [{ text: '12,500 watching' }] },
+                        badges: [{ metadataBadgeRenderer: { style: 'LIVE' } }]
+                      }
+                    },
+                    {
+                      videoRenderer: {
+                        videoId: 'TESTDUB0002',
+                        title: { runs: [{ text: 'Dubai Burj Khalifa 2027 Fireworks Full Show' }] },
+                        ownerText: { runs: [{ text: 'Emaar' }] },
+                        viewCountText: { simpleText: '2.1M views' },
+                        lengthText: { simpleText: '14:20' }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  };
+
+  const mockFetch = async () => ({
+    ok: true,
+    text: async () => `<script>var ytInitialData = ${JSON.stringify(fakeYtJson)};</script>`
+  });
+
+  const { dir, filePath } = await createTempDataFile();
+  const store = new BingoStore(filePath);
+  await store.init();
+  const showsService = createShowsService({ fetchImpl: mockFetch });
+  const handler = createApp({ store, showsService });
+  const { server, baseUrl } = await startTestServer(handler);
+
+  try {
+    const res = await fetch(`${baseUrl}/api/shows`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.liveTotal, 1);
+    assert.ok(Array.isArray(data.shows) && data.shows.length >= 12);
+
+    const sydney = data.shows.find((s) => s.id === 'sydney');
+    assert.equal(sydney.hasLive, true);
+    assert.equal(sydney.primaryStream.videoId, 'TESTSYD0001');
+    assert.equal(sydney.topViews, 12500);
+
+    const dubai = data.shows.find((s) => s.id === 'dubai');
+    assert.equal(dubai.primaryStream.videoId, 'TESTDUB0002');
+    assert.equal(dubai.topViews, 2100000);
   } finally {
     handler.closeAllStreams();
     await new Promise((resolve) => server.close(resolve));
