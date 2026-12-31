@@ -169,7 +169,6 @@
     showsPlayerYtLink: document.getElementById('shows-player-yt-link'),
     btnClosePlayer: document.getElementById('btn-close-player'),
     showsPlayerIframe: document.getElementById('shows-player-iframe'),
-    showsPlayerAlts: document.getElementById('shows-player-alts'),
     showsLoading: document.getElementById('shows-loading'),
     showsError: document.getElementById('shows-error'),
     showsGroupsContainer: document.getElementById('shows-groups-container'),
@@ -967,7 +966,6 @@
     title,
     subtitle,
     stream,
-    alternates = [],
     manualSelection = true,
     scrollToPlayer = true
   }) {
@@ -983,42 +981,6 @@
       .join(' · ');
     el.showsPlayerYtLink.href = stream.watchUrl;
     el.showsPlayerIframe.src = stream.embedUrl;
-
-    el.showsPlayerAlts.innerHTML = '';
-    if (alternates.length > 1) {
-      el.showsPlayerAlts.classList.remove('hidden');
-      alternates.forEach((alt) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = alt.videoId === stream.videoId ? 'shows-alt-btn is-active' : 'shows-alt-btn';
-
-        const left = document.createElement('span');
-        left.className = 'shows-alt-main';
-        const loc = alt.locationLabel || (alt.flag && alt.city ? `${alt.flag} ${alt.city}` : title);
-        const channelSuffix = alt.channel ? ` · ${alt.channel}` : '';
-        left.textContent = `${alt.isLive ? '🔴' : '▶'} ${loc}${channelSuffix}`;
-
-        const right = document.createElement('span');
-        right.className = 'shows-alt-views';
-        right.textContent = alt.viewsLabel;
-
-        btn.append(left, right);
-        btn.title = alt.title || loc;
-        btn.addEventListener('click', () => {
-          openShowsPlayer({
-            title: alt.flag && alt.city ? `${alt.flag} ${alt.city} — ${alt.venue || 'Silvester-Show'}` : title,
-            subtitle: alt.scaleInfo || subtitle,
-            stream: alt,
-            alternates,
-            manualSelection: !state.autoTvEnabled,
-            scrollToPlayer: false
-          });
-        });
-        el.showsPlayerAlts.appendChild(btn);
-      });
-    } else {
-      el.showsPlayerAlts.classList.add('hidden');
-    }
 
     syncAutoTvBar();
     el.showsPlayerCard.classList.remove('hidden');

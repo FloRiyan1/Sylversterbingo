@@ -1671,54 +1671,6 @@ dialog::backdrop {
   border: 0;
 }
 
-.shows-player-alts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.42rem;
-}
-
-.shows-alt-btn {
-  appearance: none;
-  inline-size: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  text-align: start;
-  padding: 0.5rem 0.8rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  min-block-size: 40px;
-}
-
-.shows-alt-main {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shows-alt-views {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  color: var(--gold-300);
-  font-variant-numeric: tabular-nums;
-}
-
-.shows-alt-btn.is-active {
-  background: rgba(251, 191, 36, 0.2);
-  border-color: var(--gold-400);
-  color: var(--gold-100);
-}
-
 /* Groups & Show Cards */
 .shows-groups-container {
   display: flex;
