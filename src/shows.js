@@ -384,6 +384,18 @@ function getTargetYearForNye(now = new Date()) {
     : now.getFullYear() + 1;
 }
 
+function formatBerlinTime(utcMs) {
+  try {
+    return new Intl.DateTimeFormat('de-DE', {
+      timeZone: 'Europe/Berlin',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(new Date(utcMs)) + ' Uhr';
+  } catch {
+    return '';
+  }
+}
+
 function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
   const targetYear = getTargetYearForNye(now);
   if (utcOffsetHours === null || utcOffsetHours === undefined) {
@@ -392,12 +404,15 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
       status: 'global',
       statusLabel: `Neujahr ${targetYear} weltweit`,
       msUntilMidnight: 0,
+      midnightUtcMs: null,
+      germanTime: '',
       isLiveWindow: false
     };
   }
   // Midnight of Jan 1 targetYear in city's local time = Date.UTC(targetYear, 0, 1) - utcOffsetHours * 3600000
   const midnightUtcMs = Date.UTC(targetYear, 0, 1, 0, 0, 0) - utcOffsetHours * 3600 * 1000;
   const diffMs = midnightUtcMs - now.getTime();
+  const germanTime = formatBerlinTime(midnightUtcMs);
 
   // Live fireworks window: 5 minutes before midnight until 20 minutes after midnight
   const isLiveWindow = diffMs <= 5 * 60 * 1000 && diffMs >= -20 * 60 * 1000;
@@ -406,8 +421,10 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
     return {
       targetYear,
       status: 'now',
-      statusLabel: `🎆 JETZT Mitternacht (${targetYear})!`,
+      statusLabel: `🎆 JETZT Mitternacht (${germanTime})`,
       msUntilMidnight: diffMs,
+      midnightUtcMs,
+      germanTime,
       isLiveWindow: true
     };
   }
@@ -415,8 +432,10 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
     return {
       targetYear,
       status: 'celebrated',
-      statusLabel: `✅ Schon in ${targetYear}`,
+      statusLabel: `🕐 ${germanTime}`,
       msUntilMidnight: diffMs,
+      midnightUtcMs,
+      germanTime,
       isLiveWindow: false
     };
   }
@@ -426,8 +445,10 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
   return {
     targetYear,
     status: 'upcoming',
-    statusLabel: `⏳ In ${h}h ${String(m).padStart(2, '0')}m`,
+    statusLabel: `${germanTime} (in ${h}h ${String(m).padStart(2, '0')}m)`,
     msUntilMidnight: diffMs,
+    midnightUtcMs,
+    germanTime,
     isLiveWindow: false
   };
 }
@@ -545,6 +566,7 @@ function buildAutoTvState(shows, topStreams, now = new Date()) {
           city: nextCity.city,
           venue: nextCity.venue,
           msUntilMidnight: nextCity.midnight.msUntilMidnight,
+          germanTime: nextCity.midnight.germanTime,
           statusLabel: nextCity.midnight.statusLabel
         }
       : null,

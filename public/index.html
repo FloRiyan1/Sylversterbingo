@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Silvester-Bingo" />
   <title>Silvester-Bingo ✨</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=19" />
+  <link rel="stylesheet" href="styles.css?v=20" />
 </head>
 <body>
   <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
@@ -160,59 +160,10 @@
         </aside>
       </section>
 
-      <!-- Global New Year's Eve Fireworks & Shows View -->
-      <section id="shows-section" class="shows-section hidden" aria-label="Silvester-Feuerwerke und Shows weltweit">
-        <div class="glass-card shows-header-card">
-          <div class="shows-header-top">
-            <div>
-              <div class="shows-title-row">
-                <h2 class="shows-title">🌍 Silvester-Shows weltweit</h2>
-                <span id="shows-live-pill" class="pill pill-rose hidden">🔴 0 Live</span>
-              </div>
-              <p id="shows-subtitle" class="muted-sm">
-                Feuerwerke &amp; Neujahrs-Livestreams aus aller Welt — gruppiert nach Regionen, sortiert nach Aufrufen oder Größe.
-              </p>
-            </div>
-            <div class="shows-header-actions">
-              <button id="btn-start-auto-tv" type="button" class="btn btn-primary btn-sm">
-                <span aria-hidden="true">📺</span>
-                <span>Auto-TV</span>
-              </button>
-              <button id="btn-refresh-shows" type="button" class="btn btn-ghost btn-sm">
-                <span aria-hidden="true">🔄</span>
-                <span>Aktualisieren</span>
-              </button>
-              <button id="btn-shows-back" type="button" class="btn btn-gold btn-sm desktop-only">
-                <span aria-hidden="true">🎯</span>
-                <span>Zum Bingo</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="shows-controls">
-            <div class="shows-control-group">
-              <label for="shows-sort-select" class="field-label shows-control-label">Sortieren nach</label>
-              <select id="shows-sort-select" aria-label="Shows sortieren">
-                <option value="views">🔥 Aufrufe &amp; Live-Zuschauer</option>
-                <option value="scale">🎆 Größe der Show</option>
-                <option value="midnight">⏰ Nächste Mitternacht</option>
-              </select>
-            </div>
-
-            <div class="shows-control-group">
-              <label for="shows-group-select" class="field-label shows-control-label">Darstellung</label>
-              <select id="shows-group-select" aria-label="Shows gruppieren">
-                <option value="region">🗺️ Nach Regionen gruppiert</option>
-                <option value="flat">🏆 Gesamt-Rangliste</option>
-              </select>
-            </div>
-          </div>
-
-          <div id="shows-region-chips" class="shows-chip-bar" role="group" aria-label="Region filtern"></div>
-        </div>
-
-        <!-- In-Page Auto-TV & Embedded Video Player -->
-        <div id="shows-player-card" class="glass-card shows-player-card hidden">
+      <!-- Global New Year's Eve Auto-TV & Past Shows View -->
+      <section id="shows-section" class="shows-section hidden" aria-label="Silvester-Auto-TV und vergangene Shows">
+        <!-- In-Page Auto-TV Player -->
+        <div id="shows-player-card" class="glass-card shows-player-card">
           <div class="auto-tv-bar">
             <div class="auto-tv-status-group">
               <span id="auto-tv-mode-badge" class="pill pill-gold">📺 Auto-TV</span>
@@ -223,28 +174,34 @@
                 📺 Auto-TV: AN
               </button>
               <button id="btn-random-replay" type="button" class="btn btn-ghost btn-xs">
-                🎲 Nächstes zufälliges
+                🎲 Zufälliges
+              </button>
+              <button id="btn-refresh-shows" type="button" class="btn btn-ghost btn-xs" title="Streams aktualisieren">
+                🔄
+              </button>
+              <button id="btn-shows-back" type="button" class="btn btn-ghost btn-xs desktop-only">
+                🎯 Zum Bingo
               </button>
             </div>
           </div>
 
           <div class="shows-player-header">
             <div class="shows-player-meta">
-              <h3 id="shows-player-title" class="shows-player-title">Live-Stream</h3>
-              <p id="shows-player-info" class="muted-sm"></p>
+              <h2 id="shows-player-title" class="shows-player-title">📺 Silvester Auto-TV</h2>
+              <p id="shows-player-info" class="muted-sm">Lade aktuelles Feuerwerk …</p>
             </div>
             <div class="shows-player-actions">
-              <a id="shows-player-yt-link" class="btn btn-ghost btn-xs" href="#" target="_blank" rel="noopener noreferrer">
-                Auf YouTube ↗
+              <a id="shows-player-yt-link" class="btn btn-ghost btn-xs hidden" href="#" target="_blank" rel="noopener noreferrer">
+                YouTube ↗
               </a>
-              <button id="btn-close-player" type="button" class="btn-close" aria-label="Player schließen">✕</button>
             </div>
           </div>
+
           <div class="shows-player-frame-wrap">
             <iframe
               id="shows-player-iframe"
               class="shows-player-iframe"
-              title="Silvester-Show Videoplayer"
+              title="Silvester Auto-TV Videoplayer"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               allowfullscreen
               referrerpolicy="strict-origin-when-cross-origin"
@@ -253,19 +210,18 @@
         </div>
 
         <div id="shows-loading" class="glass-card shows-empty-state hidden">
-          <p class="muted">🎆 Lade weltweite Silvester-Feuerwerke &amp; Live-Streams …</p>
+          <p class="muted">🎆 Lade Silvester-Feuerwerke …</p>
         </div>
 
         <div id="shows-error" class="form-error" role="alert" hidden></div>
 
-        <div id="shows-groups-container" class="shows-groups-container"></div>
-
-        <div id="shows-top-streams-section" class="shows-top-streams hidden">
+        <!-- Past Shows Sorted Chronologically by Time (MEZ) -->
+        <div id="past-shows-section" class="shows-group">
           <div class="shows-group-header">
-            <h3 class="shows-group-title">🔥 Meistgesehene Live-Streams &amp; Shows weltweit</h3>
-            <span id="shows-top-streams-count" class="pill pill-subtle">0 Streams</span>
+            <h3 class="shows-group-title">🕰️ Bereits gelaufene Shows (nach Uhrzeit)</h3>
+            <span id="past-shows-count" class="pill pill-subtle">0 Shows</span>
           </div>
-          <div id="shows-top-streams-grid" class="shows-grid"></div>
+          <div id="past-shows-list" class="past-shows-list"></div>
         </div>
       </section>
     </main>
@@ -496,7 +452,7 @@
     </div>
   </div>
 
-  <script src="fireworks.js?v=19" defer></script>
-  <script src="app.js?v=19" defer></script>
+  <script src="fireworks.js?v=20" defer></script>
+  <script src="app.js?v=20" defer></script>
 </body>
 </html>

@@ -27,9 +27,6 @@
     editorWords: [],
     showsData: null,
     showsLoading: false,
-    showsSort: 'views',
-    showsGroupMode: 'region',
-    showsRegionFilter: 'Alle',
     activeStream: null,
     autoTvEnabled: true,
     autoTvCurrentMode: null,
@@ -151,14 +148,8 @@
     navManageEditors: document.getElementById('nav-manage-editors'),
 
     showsSection: document.getElementById('shows-section'),
-    showsLivePill: document.getElementById('shows-live-pill'),
-    showsSubtitle: document.getElementById('shows-subtitle'),
-    btnStartAutoTv: document.getElementById('btn-start-auto-tv'),
     btnRefreshShows: document.getElementById('btn-refresh-shows'),
     btnShowsBack: document.getElementById('btn-shows-back'),
-    showsSortSelect: document.getElementById('shows-sort-select'),
-    showsGroupSelect: document.getElementById('shows-group-select'),
-    showsRegionChips: document.getElementById('shows-region-chips'),
     showsPlayerCard: document.getElementById('shows-player-card'),
     autoTvModeBadge: document.getElementById('auto-tv-mode-badge'),
     autoTvNextLive: document.getElementById('auto-tv-next-live'),
@@ -167,14 +158,11 @@
     showsPlayerTitle: document.getElementById('shows-player-title'),
     showsPlayerInfo: document.getElementById('shows-player-info'),
     showsPlayerYtLink: document.getElementById('shows-player-yt-link'),
-    btnClosePlayer: document.getElementById('btn-close-player'),
     showsPlayerIframe: document.getElementById('shows-player-iframe'),
     showsLoading: document.getElementById('shows-loading'),
     showsError: document.getElementById('shows-error'),
-    showsGroupsContainer: document.getElementById('shows-groups-container'),
-    showsTopStreamsSection: document.getElementById('shows-top-streams-section'),
-    showsTopStreamsCount: document.getElementById('shows-top-streams-count'),
-    showsTopStreamsGrid: document.getElementById('shows-top-streams-grid'),
+    pastShowsCount: document.getElementById('past-shows-count'),
+    pastShowsList: document.getElementById('past-shows-list'),
 
     wordsDialog: document.getElementById('words-dialog'),
     wordsForm: document.getElementById('words-form'),
@@ -1112,14 +1100,6 @@
     }
   }
 
-  function closeShowsPlayer() {
-    state.activeStream = null;
-    state.autoTvEnabled = false;
-    state.autoTvCurrentMode = null;
-    el.showsPlayerIframe.src = 'about:blank';
-    el.showsPlayerCard.classList.add('hidden');
-  }
-
   function openShowsPlayer({
     title,
     subtitle,
@@ -1138,327 +1118,104 @@
       .filter(Boolean)
       .join(' · ');
     el.showsPlayerYtLink.href = stream.watchUrl;
+    el.showsPlayerYtLink.classList.remove('hidden');
     el.showsPlayerIframe.src = stream.embedUrl;
 
     syncAutoTvBar();
-    el.showsPlayerCard.classList.remove('hidden');
+    renderShows();
     if (scrollToPlayer) {
       el.showsPlayerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }
-
-  function sortShowsList(shows) {
-    const arr = shows.slice();
-    if (state.showsSort === 'scale') {
-      arr.sort((a, b) => (b.scaleScore - a.scaleScore) || (b.topViews - a.topViews));
-    } else if (state.showsSort === 'midnight') {
-      const rankMidnight = (s) => {
-        const m = s.midnight;
-        if (!m) return 999999999;
-        if (m.status === 'now') return -1000000;
-        if (m.status === 'upcoming') return m.msUntilMidnight;
-        if (m.status === 'global') return 500000000;
-        return 800000000 + Math.abs(m.msUntilMidnight);
-      };
-      arr.sort((a, b) => rankMidnight(a) - rankMidnight(b));
-    } else {
-      // Default: views & live viewers
-      arr.sort((a, b) => {
-        if (a.hasLive !== b.hasLive) return a.hasLive ? -1 : 1;
-        if (b.topViews !== a.topViews) return b.topViews - a.topViews;
-        return b.scaleScore - a.scaleScore;
-      });
-    }
-    return arr;
-  }
-
-  function createShowCardElement(show) {
-    const card = document.createElement('article');
-    card.className = show.hasLive ? 'show-card is-live' : 'show-card';
-
-    const thumbWrap = document.createElement('div');
-    thumbWrap.className = 'show-thumb-wrap';
-
-    if (show.primaryStream && show.primaryStream.thumbnail) {
-      const img = document.createElement('img');
-      img.className = 'show-thumb-img';
-      img.src = show.primaryStream.thumbnail;
-      img.alt = `${show.city} Silvester-Feuerwerk`;
-      img.loading = 'lazy';
-      thumbWrap.appendChild(img);
-    } else {
-      const fallback = document.createElement('div');
-      fallback.className = 'show-thumb-fallback';
-      const flagSpan = document.createElement('span');
-      flagSpan.textContent = show.flag;
-      const labelSpan = document.createElement('span');
-      labelSpan.textContent = show.city;
-      fallback.append(flagSpan, labelSpan);
-      thumbWrap.appendChild(fallback);
-    }
-
-    const topLeft = document.createElement('span');
-    topLeft.className = show.hasLive ? 'show-badge-top-left badge-live' : 'show-badge-top-left';
-    topLeft.textContent = show.hasLive
-      ? `🔴 LIVE${show.liveStreamsCount > 1 ? ` (${show.liveStreamsCount})` : ''}`
-      : show.primaryStream
-        ? '▶ Highlight'
-        : '🔍 Suche';
-
-    const topRight = document.createElement('span');
-    topRight.className = 'show-badge-top-right';
-    topRight.textContent = show.topViewsLabel;
-
-    thumbWrap.append(topLeft, topRight);
-
-    if (show.midnight && show.midnight.statusLabel) {
-      const bottomLeft = document.createElement('span');
-      bottomLeft.className = 'show-badge-bottom-left';
-      bottomLeft.textContent = show.midnight.statusLabel;
-      thumbWrap.appendChild(bottomLeft);
-    }
-
-    const body = document.createElement('div');
-    body.className = 'show-card-body';
-
-    const heading = document.createElement('h4');
-    heading.className = 'show-card-heading';
-    heading.textContent = `${show.flag} ${show.city} · ${show.country}`;
-
-    const venue = document.createElement('p');
-    venue.className = 'show-card-venue';
-    venue.textContent = show.venue;
-
-    const scaleRow = document.createElement('div');
-    scaleRow.className = 'show-scale-row';
-    const scalePill = document.createElement('span');
-    scalePill.className = 'pill pill-gold';
-    scalePill.textContent = `🎆 ${show.scaleTier}`;
-    const scaleInfo = document.createElement('span');
-    scaleInfo.className = 'show-scale-info';
-    scaleInfo.textContent = show.scaleInfo;
-    scaleRow.append(scalePill, scaleInfo);
-
-    body.append(heading, venue, scaleRow);
-
-    if (show.primaryStream && show.primaryStream.title) {
-      const streamTitle = document.createElement('p');
-      streamTitle.className = 'show-card-stream-title';
-      streamTitle.textContent = show.primaryStream.title;
-      body.appendChild(streamTitle);
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'show-card-actions';
-
-    if (show.primaryStream) {
-      const watchBtn = document.createElement('button');
-      watchBtn.type = 'button';
-      watchBtn.className = 'btn btn-primary btn-sm btn-watch';
-      watchBtn.textContent = show.hasLive ? '▶ Live ansehen' : '▶ Direkt ansehen';
-      watchBtn.addEventListener('click', () => {
-        openShowsPlayer({
-          title: `${show.flag} ${show.city} — ${show.venue}`,
-          subtitle: show.scaleInfo,
-          stream: show.primaryStream,
-          alternates: show.streams
-        });
-      });
-
-      const ytLink = document.createElement('a');
-      ytLink.className = 'btn btn-ghost btn-sm';
-      ytLink.href = show.primaryStream.watchUrl;
-      ytLink.target = '_blank';
-      ytLink.rel = 'noopener noreferrer';
-      ytLink.title = 'Auf YouTube öffnen';
-      ytLink.textContent = '↗';
-
-      actions.append(watchBtn, ytLink);
-    } else {
-      const searchLink = document.createElement('a');
-      searchLink.className = 'btn btn-gold btn-sm btn-watch';
-      searchLink.href = show.youtubeSearchUrl;
-      searchLink.target = '_blank';
-      searchLink.rel = 'noopener noreferrer';
-      searchLink.textContent = '🔍 Streams auf YouTube öffnen ↗';
-      actions.appendChild(searchLink);
-    }
-
-    body.appendChild(actions);
-    card.append(thumbWrap, body);
-    return card;
-  }
-
-  function createRawStreamCard(stream) {
-    const card = document.createElement('article');
-    card.className = stream.isLive ? 'show-card is-live' : 'show-card';
-
-    const thumbWrap = document.createElement('div');
-    thumbWrap.className = 'show-thumb-wrap';
-    const img = document.createElement('img');
-    img.className = 'show-thumb-img';
-    img.src = stream.thumbnail;
-    img.alt = stream.title;
-    img.loading = 'lazy';
-
-    const topLeft = document.createElement('span');
-    topLeft.className = stream.isLive ? 'show-badge-top-left badge-live' : 'show-badge-top-left';
-    topLeft.textContent = stream.isLive ? '🔴 LIVE' : (stream.duration || '▶ Video');
-
-    const topRight = document.createElement('span');
-    topRight.className = 'show-badge-top-right';
-    topRight.textContent = stream.viewsLabel;
-
-    thumbWrap.append(img, topLeft, topRight);
-
-    const body = document.createElement('div');
-    body.className = 'show-card-body';
-
-    const heading = document.createElement('h4');
-    heading.className = 'show-card-heading';
-    heading.textContent = stream.title;
-
-    const channel = document.createElement('p');
-    channel.className = 'show-card-venue';
-    channel.textContent = stream.channel || 'YouTube';
-
-    const actions = document.createElement('div');
-    actions.className = 'show-card-actions';
-
-    const watchBtn = document.createElement('button');
-    watchBtn.type = 'button';
-    watchBtn.className = 'btn btn-primary btn-sm btn-watch';
-    watchBtn.textContent = stream.isLive ? '▶ Live ansehen' : '▶ Ansehen';
-    watchBtn.addEventListener('click', () => {
-      openShowsPlayer({
-        title: stream.title,
-        subtitle: stream.channel,
-        stream,
-        alternates: [stream]
-      });
-    });
-
-    const ytLink = document.createElement('a');
-    ytLink.className = 'btn btn-ghost btn-sm';
-    ytLink.href = stream.watchUrl;
-    ytLink.target = '_blank';
-    ytLink.rel = 'noopener noreferrer';
-    ytLink.textContent = '↗';
-
-    actions.append(watchBtn, ytLink);
-    body.append(heading, channel, actions);
-    card.append(thumbWrap, body);
-    return card;
   }
 
   function renderShows() {
     const data = state.showsData;
     if (!data) return;
 
-    if (data.liveTotal > 0) {
-      el.showsLivePill.textContent = `🔴 ${data.liveTotal} Live-Streams`;
-      el.showsLivePill.classList.remove('hidden');
-    } else {
-      el.showsLivePill.classList.add('hidden');
-    }
-
-    el.showsRegionChips.innerHTML = '';
-    const regions = data.regions || ['Alle'];
-    for (const region of regions) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = state.showsRegionFilter === region ? 'shows-chip is-active' : 'shows-chip';
-      chip.textContent = region === 'Alle'
-        ? '🌍 Alle'
-        : region === 'Gerade LIVE'
-          ? '🔴 Gerade LIVE'
-          : region;
-      chip.addEventListener('click', () => {
-        state.showsRegionFilter = region;
-        renderShows();
+    // Only past (already celebrated) shows, sorted chronologically by German time (MEZ)
+    const pastShows = (data.shows || [])
+      .filter((s) => s.id !== 'global' && s.midnight && (s.midnight.status === 'celebrated' || s.midnight.status === 'now'))
+      .sort((a, b) => {
+        const ta = a.midnight.midnightUtcMs || 0;
+        const tb = b.midnight.midnightUtcMs || 0;
+        if (ta !== tb) return ta - tb;
+        return b.scaleScore - a.scaleScore;
       });
-      el.showsRegionChips.appendChild(chip);
-    }
 
-    let filtered = data.shows || [];
-    if (state.showsRegionFilter === 'Gerade LIVE') {
-      filtered = filtered.filter((s) => s.hasLive);
-    } else if (state.showsRegionFilter !== 'Alle') {
-      filtered = filtered.filter((s) => s.region === state.showsRegionFilter);
-    }
+    el.pastShowsCount.textContent = pastShows.length === 1 ? '1 Show' : `${pastShows.length} Shows`;
+    el.pastShowsList.innerHTML = '';
 
-    const sorted = sortShowsList(filtered);
-    el.showsGroupsContainer.innerHTML = '';
-
-    if (sorted.length === 0) {
+    if (pastShows.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'glass-card shows-empty-state';
-      empty.textContent = 'Für diesen Filter wurden gerade keine Shows gefunden. Wähle „Alle“ oder klicke auf „Aktualisieren“.';
-      el.showsGroupsContainer.appendChild(empty);
-    } else if (state.showsGroupMode === 'region' && state.showsRegionFilter === 'Alle') {
-      const regionOrder = ['Weltweit', 'Europa', 'Naher Osten', 'Asien & Ozeanien', 'Amerika'];
-      const regionIcons = {
-        Weltweit: '🌍',
-        Europa: '🇪🇺',
-        'Naher Osten': '🇦🇪',
-        'Asien & Ozeanien': '🌏',
-        Amerika: '🌎'
-      };
-      const grouped = new Map();
-      for (const show of sorted) {
-        if (!grouped.has(show.region)) grouped.set(show.region, []);
-        grouped.get(show.region).push(show);
-      }
-
-      for (const regionName of regionOrder) {
-        const items = grouped.get(regionName);
-        if (!items || items.length === 0) continue;
-
-        const groupEl = document.createElement('div');
-        groupEl.className = 'shows-group';
-
-        const header = document.createElement('div');
-        header.className = 'shows-group-header';
-        const title = document.createElement('h3');
-        title.className = 'shows-group-title';
-        title.textContent = `${regionIcons[regionName] || '🎆'} ${regionName}`;
-        const badge = document.createElement('span');
-        badge.className = 'pill pill-subtle';
-        badge.textContent = items.length === 1 ? '1 Show' : `${items.length} Shows`;
-        header.append(title, badge);
-
-        const grid = document.createElement('div');
-        grid.className = 'shows-grid';
-        for (const show of items) {
-          grid.appendChild(createShowCardElement(show));
-        }
-
-        groupEl.append(header, grid);
-        el.showsGroupsContainer.appendChild(groupEl);
-      }
-    } else {
-      const grid = document.createElement('div');
-      grid.className = 'shows-grid';
-      for (const show of sorted) {
-        grid.appendChild(createShowCardElement(show));
-      }
-      el.showsGroupsContainer.appendChild(grid);
+      empty.textContent = 'Heute gab es noch keine Mitternachts-Show — sobald die erste Stadt ins neue Jahr startet, erscheint sie hier.';
+      el.pastShowsList.appendChild(empty);
+      return;
     }
 
-    // Raw top live streams worldwide
-    const topStreams = data.topStreams || [];
-    if (topStreams.length > 0 && (state.showsRegionFilter === 'Alle' || state.showsRegionFilter === 'Gerade LIVE')) {
-      const visibleTop = state.showsRegionFilter === 'Gerade LIVE'
-        ? topStreams.filter((s) => s.isLive)
-        : topStreams;
-      el.showsTopStreamsSection.classList.toggle('hidden', visibleTop.length === 0);
-      el.showsTopStreamsCount.textContent = `${visibleTop.length} Streams`;
-      el.showsTopStreamsGrid.innerHTML = '';
-      for (const stream of visibleTop) {
-        el.showsTopStreamsGrid.appendChild(createRawStreamCard(stream));
+    for (const show of pastShows) {
+      const isPlaying = Boolean(
+        state.activeStream &&
+        show.primaryStream &&
+        state.activeStream.videoId === show.primaryStream.videoId
+      );
+
+      const row = document.createElement('article');
+      row.className = isPlaying ? 'past-show-row is-playing' : 'past-show-row';
+
+      const left = document.createElement('div');
+      left.className = 'past-show-left';
+
+      const timeBadge = document.createElement('span');
+      timeBadge.className = 'past-show-time';
+      timeBadge.textContent = (show.midnight && show.midnight.germanTime) || '00:00 Uhr';
+
+      const info = document.createElement('div');
+      info.className = 'past-show-info';
+
+      const city = document.createElement('span');
+      city.className = 'past-show-city';
+      city.textContent = `${show.flag} ${show.city}`;
+
+      const meta = document.createElement('span');
+      meta.className = 'past-show-meta';
+      meta.textContent = show.primaryStream
+        ? `${show.venue} · ${show.primaryStream.viewsLabel}`
+        : show.venue;
+
+      info.append(city, meta);
+      left.append(timeBadge, info);
+
+      const actionWrap = document.createElement('div');
+      actionWrap.className = 'past-show-action';
+
+      if (show.primaryStream) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = isPlaying ? 'btn btn-gold btn-xs' : 'btn btn-primary btn-xs';
+        playBtn.textContent = isPlaying ? '▶ Läuft' : '▶ Ansehen';
+        playBtn.addEventListener('click', () => {
+          openShowsPlayer({
+            title: `${show.flag} ${show.city} — ${show.venue}`,
+            subtitle: show.midnight && show.midnight.germanTime ? `${show.midnight.germanTime} · ${show.scaleInfo}` : show.scaleInfo,
+            stream: show.primaryStream,
+            manualSelection: true,
+            scrollToPlayer: true
+          });
+        });
+        actionWrap.appendChild(playBtn);
+      } else {
+        const ytBtn = document.createElement('a');
+        ytBtn.className = 'btn btn-ghost btn-xs';
+        ytBtn.href = show.youtubeSearchUrl;
+        ytBtn.target = '_blank';
+        ytBtn.rel = 'noopener noreferrer';
+        ytBtn.textContent = 'YouTube ↗';
+        actionWrap.appendChild(ytBtn);
       }
-    } else {
-      el.showsTopStreamsSection.classList.add('hidden');
+
+      row.append(left, actionWrap);
+      el.pastShowsList.appendChild(row);
     }
   }
 
@@ -2182,15 +1939,6 @@
       setActiveView(state.activeView === 'shows' ? 'bingo' : 'shows');
     });
     el.btnShowsBack.addEventListener('click', () => setActiveView('bingo'));
-    el.btnStartAutoTv.addEventListener('click', () => {
-      state.autoTvEnabled = true;
-      if (state.showsData) {
-        runAutoTvDirector({ allowSwitchReplay: true });
-        el.showsPlayerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      } else {
-        loadShows(false);
-      }
-    });
     el.btnAutoTvToggle.addEventListener('click', () => {
       state.autoTvEnabled = !state.autoTvEnabled;
       if (state.autoTvEnabled) {
@@ -2206,15 +1954,6 @@
       playRandomReplayFromYear();
     });
     el.btnRefreshShows.addEventListener('click', () => loadShows(true));
-    el.btnClosePlayer.addEventListener('click', closeShowsPlayer);
-    el.showsSortSelect.addEventListener('change', () => {
-      state.showsSort = el.showsSortSelect.value;
-      renderShows();
-    });
-    el.showsGroupSelect.addEventListener('change', () => {
-      state.showsGroupMode = el.showsGroupSelect.value;
-      renderShows();
-    });
 
     el.btnOpenWords.addEventListener('click', openWordsDialog);
     el.btnManageEditors.addEventListener('click', openEditorsDialog);
