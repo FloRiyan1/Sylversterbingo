@@ -1589,13 +1589,45 @@ dialog::backdrop {
   color: var(--gold-100);
 }
 
-/* In-Page Video Player */
+/* In-Page Video Player & Auto-TV Bar */
 .shows-player-card {
   padding: 0.95rem 1.05rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   border-color: var(--border-gold-strong);
+}
+
+.auto-tv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+}
+
+.auto-tv-status-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.auto-tv-next-live {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.auto-tv-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
 .shows-player-header {

@@ -30,11 +30,15 @@
     showsSort: 'views',
     showsGroupMode: 'region',
     showsRegionFilter: 'Alle',
-    activeStream: null
+    activeStream: null,
+    autoTvEnabled: true,
+    autoTvCurrentMode: null,
+    lastReplayRotationAt: 0
   };
 
   let eventSource = null;
   let activePeek = null;
+  let autoTvTimer = null;
 
   // Safe localStorage helpers (never crash in strict private-browsing modes)
   function storageGet(key) {
@@ -149,12 +153,17 @@
     showsSection: document.getElementById('shows-section'),
     showsLivePill: document.getElementById('shows-live-pill'),
     showsSubtitle: document.getElementById('shows-subtitle'),
+    btnStartAutoTv: document.getElementById('btn-start-auto-tv'),
     btnRefreshShows: document.getElementById('btn-refresh-shows'),
     btnShowsBack: document.getElementById('btn-shows-back'),
     showsSortSelect: document.getElementById('shows-sort-select'),
     showsGroupSelect: document.getElementById('shows-group-select'),
     showsRegionChips: document.getElementById('shows-region-chips'),
     showsPlayerCard: document.getElementById('shows-player-card'),
+    autoTvModeBadge: document.getElementById('auto-tv-mode-badge'),
+    autoTvNextLive: document.getElementById('auto-tv-next-live'),
+    btnAutoTvToggle: document.getElementById('btn-auto-tv-toggle'),
+    btnRandomReplay: document.getElementById('btn-random-replay'),
     showsPlayerTitle: document.getElementById('shows-player-title'),
     showsPlayerInfo: document.getElementById('shows-player-info'),
     showsPlayerYtLink: document.getElementById('shows-player-yt-link'),
@@ -781,8 +790,15 @@
     syncMobileNavActive();
     renderViewVisibility();
 
-    if (isShows && !state.showsData && !state.showsLoading) {
-      loadShows(false);
+    if (isShows) {
+      startAutoTvMonitor();
+      if (!state.showsData && !state.showsLoading) {
+        loadShows(false);
+      } else if (state.showsData && state.autoTvEnabled && !state.activeStream) {
+        runAutoTvDirector({ allowSwitchReplay: true });
+      }
+    } else {
+      stopAutoTvMonitor();
     }
   }
 
@@ -816,15 +832,150 @@
     }
   }
 
-  // Global NYE Shows Player & Renderer
+  // Global NYE Shows Player & Auto-TV Director
+  function syncAutoTvBar() {
+    const autoTv = state.showsData && state.showsData.autoTv;
+    el.btnAutoTvToggle.textContent = state.autoTvEnabled ? '📺 Auto-TV: AN' : '📺 Auto-TV: AUS';
+    el.btnAutoTvToggle.setAttribute('aria-pressed', String(state.autoTvEnabled));
+    el.btnAutoTvToggle.className = state.autoTvEnabled ? 'btn btn-gold btn-xs' : 'btn btn-ghost btn-xs';
+
+    if (state.autoTvEnabled && state.autoTvCurrentMode === 'live_midnight') {
+      el.autoTvModeBadge.className = 'pill pill-rose';
+      el.autoTvModeBadge.textContent = '🔴 LIVE-MITTERNACHT';
+    } else if (state.autoTvEnabled && state.autoTvCurrentMode === 'replay_random') {
+      const year = (state.showsData && state.showsData.targetYear) || new Date().getFullYear();
+      el.autoTvModeBadge.className = 'pill pill-gold';
+      el.autoTvModeBadge.textContent = `🎲 Zufalls-Show ${year} (lief heute schon)`;
+    } else {
+      el.autoTvModeBadge.className = 'pill pill-subtle';
+      el.autoTvModeBadge.textContent = '🎬 Manuelle Auswahl';
+    }
+
+    if (autoTv && autoTv.mode === 'live_midnight' && autoTv.activeMidnightCities && autoTv.activeMidnightCities.length > 0) {
+      el.autoTvNextLive.textContent = `Gerade Mitternacht: ${autoTv.activeMidnightCities.join(', ')}`;
+    } else if (autoTv && autoTv.nextLiveCity) {
+      el.autoTvNextLive.textContent = `Nächstes Live: ${autoTv.nextLiveCity.flag} ${autoTv.nextLiveCity.city} (${autoTv.nextLiveCity.statusLabel})`;
+    } else {
+      el.autoTvNextLive.textContent = '';
+    }
+  }
+
+  function pickRandomReplay(replays) {
+    if (!Array.isArray(replays) || replays.length === 0) return null;
+    const currentId = state.activeStream ? state.activeStream.videoId : null;
+    const candidates = replays.length > 1
+      ? replays.filter((r) => r.videoId !== currentId)
+      : replays;
+    const idx = Math.floor(Math.random() * candidates.length);
+    return candidates[idx] || replays[0];
+  }
+
+  function playRandomReplayFromYear() {
+    const autoTv = state.showsData && state.showsData.autoTv;
+    if (!autoTv || !autoTv.replaysThisYear || autoTv.replaysThisYear.length === 0) {
+      showToast('Aktuell noch keine Aufzeichnungen gefunden.');
+      return;
+    }
+    const chosen = pickRandomReplay(autoTv.replaysThisYear);
+    if (!chosen) return;
+    state.autoTvCurrentMode = 'replay_random';
+    state.lastReplayRotationAt = Date.now();
+    openShowsPlayer({
+      title: `${chosen.flag || '🎆'} ${chosen.city} — ${chosen.venue || 'Silvester-Feuerwerk'}`,
+      subtitle: chosen.scaleInfo || chosen.title,
+      stream: chosen,
+      alternates: autoTv.replaysThisYear.slice(0, 6),
+      manualSelection: false,
+      scrollToPlayer: false
+    });
+    syncAutoTvBar();
+  }
+
+  function runAutoTvDirector({ allowSwitchReplay = false, notifyLiveSwitch = false } = {}) {
+    if (!state.autoTvEnabled || !state.showsData || !state.showsData.autoTv) {
+      syncAutoTvBar();
+      return;
+    }
+
+    const autoTv = state.showsData.autoTv;
+
+    // 1. Live midnight fireworks happening RIGHT NOW -> prioritize immediately!
+    if (autoTv.mode === 'live_midnight' && autoTv.liveNow && autoTv.liveNow.length > 0) {
+      const topLive = autoTv.liveNow[0];
+      const alreadyPlayingLiveNow =
+        state.autoTvCurrentMode === 'live_midnight' &&
+        state.activeStream &&
+        autoTv.liveNow.some((s) => s.videoId === state.activeStream.videoId);
+
+      if (!alreadyPlayingLiveNow) {
+        state.autoTvCurrentMode = 'live_midnight';
+        openShowsPlayer({
+          title: `${topLive.flag || '🎆'} ${topLive.city} — LIVE-MITTERNACHT`,
+          subtitle: topLive.venue || topLive.scaleInfo,
+          stream: topLive,
+          alternates: autoTv.liveNow,
+          manualSelection: false,
+          scrollToPlayer: false
+        });
+        if (notifyLiveSwitch) {
+          showToast(`🎆 LIVE-FEUERWERK: ${topLive.flag} ${topLive.city} startet jetzt!`, 'bingo');
+        }
+      }
+      syncAutoTvBar();
+      return;
+    }
+
+    // 2. No midnight fireworks live right now -> play a random show from this year!
+    const REPLAY_ROTATE_MS = 8 * 60 * 1000;
+    const needsReplay =
+      allowSwitchReplay ||
+      !state.activeStream ||
+      state.autoTvCurrentMode !== 'replay_random' ||
+      (Date.now() - state.lastReplayRotationAt >= REPLAY_ROTATE_MS);
+
+    if (needsReplay && autoTv.replaysThisYear && autoTv.replaysThisYear.length > 0) {
+      playRandomReplayFromYear();
+    } else {
+      syncAutoTvBar();
+    }
+  }
+
+  function startAutoTvMonitor() {
+    if (autoTvTimer) return;
+    autoTvTimer = window.setInterval(() => {
+      if (state.activeView !== 'shows') return;
+      loadShows(false, { silent: true });
+    }, 45000);
+  }
+
+  function stopAutoTvMonitor() {
+    if (autoTvTimer) {
+      window.clearInterval(autoTvTimer);
+      autoTvTimer = null;
+    }
+  }
+
   function closeShowsPlayer() {
     state.activeStream = null;
+    state.autoTvEnabled = false;
+    state.autoTvCurrentMode = null;
     el.showsPlayerIframe.src = 'about:blank';
     el.showsPlayerCard.classList.add('hidden');
   }
 
-  function openShowsPlayer({ title, subtitle, stream, alternates = [] }) {
+  function openShowsPlayer({
+    title,
+    subtitle,
+    stream,
+    alternates = [],
+    manualSelection = true,
+    scrollToPlayer = true
+  }) {
     if (!stream || !stream.embedUrl) return;
+    if (manualSelection) {
+      state.autoTvEnabled = false;
+      state.autoTvCurrentMode = null;
+    }
     state.activeStream = stream;
     el.showsPlayerTitle.textContent = title;
     el.showsPlayerInfo.textContent = [subtitle, stream.channel, stream.viewsLabel]
@@ -843,7 +994,7 @@
 
         const left = document.createElement('span');
         left.className = 'shows-alt-main';
-        const loc = alt.locationLabel || title;
+        const loc = alt.locationLabel || (alt.flag && alt.city ? `${alt.flag} ${alt.city}` : title);
         const channelSuffix = alt.channel ? ` · ${alt.channel}` : '';
         left.textContent = `${alt.isLive ? '🔴' : '▶'} ${loc}${channelSuffix}`;
 
@@ -854,7 +1005,14 @@
         btn.append(left, right);
         btn.title = alt.title || loc;
         btn.addEventListener('click', () => {
-          openShowsPlayer({ title, subtitle, stream: alt, alternates });
+          openShowsPlayer({
+            title: alt.flag && alt.city ? `${alt.flag} ${alt.city} — ${alt.venue || 'Silvester-Show'}` : title,
+            subtitle: alt.scaleInfo || subtitle,
+            stream: alt,
+            alternates,
+            manualSelection: !state.autoTvEnabled,
+            scrollToPlayer: false
+          });
         });
         el.showsPlayerAlts.appendChild(btn);
       });
@@ -862,8 +1020,11 @@
       el.showsPlayerAlts.classList.add('hidden');
     }
 
+    syncAutoTvBar();
     el.showsPlayerCard.classList.remove('hidden');
-    el.showsPlayerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (scrollToPlayer) {
+      el.showsPlayerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   function sortShowsList(shows) {
@@ -1181,25 +1342,38 @@
     }
   }
 
-  async function loadShows(forceRefresh = false) {
+  async function loadShows(forceRefresh = false, { silent = false } = {}) {
     state.showsLoading = true;
-    el.showsError.hidden = true;
-    el.btnRefreshShows.disabled = true;
-    if (!state.showsData) {
-      el.showsLoading.classList.remove('hidden');
+    if (!silent) {
+      el.showsError.hidden = true;
+      el.btnRefreshShows.disabled = true;
+      if (!state.showsData) {
+        el.showsLoading.classList.remove('hidden');
+      }
     }
 
     try {
       const query = forceRefresh ? '?refresh=1' : '';
       const data = await api(`/api/shows${query}`);
+      const prevMode = state.autoTvCurrentMode;
       state.showsData = data;
       renderShows();
-      if (forceRefresh) {
+      if (state.activeView === 'shows' && state.autoTvEnabled) {
+        runAutoTvDirector({
+          allowSwitchReplay: !state.activeStream,
+          notifyLiveSwitch: prevMode === 'replay_random'
+        });
+      } else {
+        syncAutoTvBar();
+      }
+      if (forceRefresh && !silent) {
         showToast(`🌍 Welt-Shows aktualisiert (${data.liveTotal} Live-Streams).`);
       }
     } catch (err) {
-      el.showsError.textContent = `Shows konnten nicht geladen werden: ${err.message}`;
-      el.showsError.hidden = false;
+      if (!silent) {
+        el.showsError.textContent = `Shows konnten nicht geladen werden: ${err.message}`;
+        el.showsError.hidden = false;
+      }
     } finally {
       state.showsLoading = false;
       el.showsLoading.classList.add('hidden');
@@ -1888,6 +2062,29 @@
       setActiveView(state.activeView === 'shows' ? 'bingo' : 'shows');
     });
     el.btnShowsBack.addEventListener('click', () => setActiveView('bingo'));
+    el.btnStartAutoTv.addEventListener('click', () => {
+      state.autoTvEnabled = true;
+      if (state.showsData) {
+        runAutoTvDirector({ allowSwitchReplay: true });
+        el.showsPlayerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        loadShows(false);
+      }
+    });
+    el.btnAutoTvToggle.addEventListener('click', () => {
+      state.autoTvEnabled = !state.autoTvEnabled;
+      if (state.autoTvEnabled) {
+        runAutoTvDirector({ allowSwitchReplay: true });
+        showToast('📺 Auto-TV aktiviert — schaltet automatisch auf Live-Feuerwerke um.');
+      } else {
+        state.autoTvCurrentMode = null;
+        syncAutoTvBar();
+        showToast('📺 Auto-TV pausiert (manuelle Auswahl).');
+      }
+    });
+    el.btnRandomReplay.addEventListener('click', () => {
+      playRandomReplayFromYear();
+    });
     el.btnRefreshShows.addEventListener('click', () => loadShows(true));
     el.btnClosePlayer.addEventListener('click', closeShowsPlayer);
     el.showsSortSelect.addEventListener('change', () => {

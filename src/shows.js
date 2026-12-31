@@ -391,19 +391,24 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
       targetYear,
       status: 'global',
       statusLabel: `Neujahr ${targetYear} weltweit`,
-      msUntilMidnight: 0
+      msUntilMidnight: 0,
+      isLiveWindow: false
     };
   }
   // Midnight of Jan 1 targetYear in city's local time = Date.UTC(targetYear, 0, 1) - utcOffsetHours * 3600000
   const midnightUtcMs = Date.UTC(targetYear, 0, 1, 0, 0, 0) - utcOffsetHours * 3600 * 1000;
   const diffMs = midnightUtcMs - now.getTime();
 
-  if (Math.abs(diffMs) <= 15 * 60 * 1000) {
+  // Live fireworks window: 5 minutes before midnight until 20 minutes after midnight
+  const isLiveWindow = diffMs <= 5 * 60 * 1000 && diffMs >= -20 * 60 * 1000;
+
+  if (isLiveWindow) {
     return {
       targetYear,
       status: 'now',
       statusLabel: `🎆 JETZT Mitternacht (${targetYear})!`,
-      msUntilMidnight: diffMs
+      msUntilMidnight: diffMs,
+      isLiveWindow: true
     };
   }
   if (diffMs < 0) {
@@ -411,7 +416,8 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
       targetYear,
       status: 'celebrated',
       statusLabel: `✅ Schon in ${targetYear}`,
-      msUntilMidnight: diffMs
+      msUntilMidnight: diffMs,
+      isLiveWindow: false
     };
   }
   const totalSec = Math.floor(diffMs / 1000);
@@ -421,7 +427,128 @@ function computeCityMidnightInfo(utcOffsetHours, now = new Date()) {
     targetYear,
     status: 'upcoming',
     statusLabel: `⏳ In ${h}h ${String(m).padStart(2, '0')}m`,
-    msUntilMidnight: diffMs
+    msUntilMidnight: diffMs,
+    isLiveWindow: false
+  };
+}
+
+function buildAutoTvState(shows, topStreams, now = new Date()) {
+  // 1. Cities currently inside the live midnight window (-5m .. +20m)
+  const liveNowCandidates = [];
+  for (const show of shows) {
+    if (show.id === 'global') continue;
+    if (show.midnight && show.midnight.isLiveWindow && show.streams.length > 0) {
+      const liveStreams = show.streams.filter((s) => s.isLive);
+      const chosen = liveStreams.length > 0 ? liveStreams : show.streams;
+      for (const st of chosen) {
+        liveNowCandidates.push({
+          ...st,
+          cityId: show.id,
+          city: show.city,
+          flag: show.flag,
+          venue: show.venue,
+          scaleInfo: show.scaleInfo
+        });
+      }
+    }
+  }
+  liveNowCandidates.sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0));
+
+  // If a city is currently at midnight right now, even if no city-specific stream matched,
+  // fall back to the top Global Multi-Cam LIVE stream!
+  const anyCityAtMidnight = shows.some(
+    (s) => s.id !== 'global' && s.midnight && s.midnight.isLiveWindow
+  );
+  if (liveNowCandidates.length === 0 && anyCityAtMidnight) {
+    const globalShow = shows.find((s) => s.id === 'global');
+    const globalLive = (globalShow ? globalShow.streams : []).filter((s) => s.isLive);
+    for (const st of globalLive) {
+      liveNowCandidates.push({
+        ...st,
+        cityId: 'global',
+        city: 'Weltweit (Multi-Cam)',
+        flag: '🌍',
+        venue: 'Live-Mitternachts-Konferenz',
+        scaleInfo: 'Aktuelles Live-Feuerwerk'
+      });
+    }
+  }
+
+  // 2. Replays & shows that already ran this year (celebrated cities + recorded full shows of targetYear)
+  const replayMap = new Map();
+  for (const show of shows) {
+    if (show.id === 'global') continue;
+    const isCelebrated = show.midnight && show.midnight.status === 'celebrated';
+    for (const st of show.streams) {
+      if (isCelebrated || !st.isLive) {
+        if (!replayMap.has(st.videoId)) {
+          replayMap.set(st.videoId, {
+            ...st,
+            cityId: show.id,
+            city: show.city,
+            flag: show.flag,
+            venue: show.venue,
+            scaleInfo: show.scaleInfo
+          });
+        }
+      }
+    }
+  }
+
+  // Also include any non-live replays from topStreams (so pool is never empty even before first midnight)
+  for (const st of topStreams || []) {
+    if (!st.isLive && !replayMap.has(st.videoId)) {
+      replayMap.set(st.videoId, {
+        ...st,
+        cityId: 'global',
+        city: st.locationLabel || 'Weltweit',
+        flag: '🎆',
+        venue: st.channel || 'Silvester-Show',
+        scaleInfo: st.viewsLabel
+      });
+    }
+  }
+
+  // Final safety fallback: if no celebrated/non-live replays exist yet, include live streams
+  if (replayMap.size === 0) {
+    for (const st of topStreams || []) {
+      if (!replayMap.has(st.videoId)) {
+        replayMap.set(st.videoId, {
+          ...st,
+          cityId: 'global',
+          city: st.locationLabel || 'Weltweit',
+          flag: '🌍',
+          venue: st.channel || 'Live-Show',
+          scaleInfo: st.viewsLabel
+        });
+      }
+    }
+  }
+
+  // 3. Next upcoming city midnight
+  const upcomingCities = shows
+    .filter((s) => s.id !== 'global' && s.midnight && s.midnight.status === 'upcoming')
+    .sort((a, b) => a.midnight.msUntilMidnight - b.midnight.msUntilMidnight);
+  const nextCity = upcomingCities[0] || null;
+
+  return {
+    mode: liveNowCandidates.length > 0 ? 'live_midnight' : 'replay_random',
+    activeMidnightCities: shows
+      .filter((s) => s.id !== 'global' && s.midnight && s.midnight.isLiveWindow)
+      .map((s) => `${s.flag} ${s.city}`),
+    liveNow: liveNowCandidates.slice(0, 6),
+    replaysThisYear: Array.from(replayMap.values()),
+    nextLiveCity: nextCity
+      ? {
+          id: nextCity.id,
+          flag: nextCity.flag,
+          city: nextCity.city,
+          venue: nextCity.venue,
+          msUntilMidnight: nextCity.midnight.msUntilMidnight,
+          statusLabel: nextCity.midnight.statusLabel
+        }
+      : null,
+    checkedAt: now.toISOString()
   };
 }
 
@@ -434,12 +561,13 @@ function createShowsService({ fetchImpl = fetch } = {}) {
     const now = new Date();
     const targetYear = getTargetYearForNye(now);
 
-    // Parallel focused queries: active live streams + top fireworks shows across major regions
+    // Parallel focused queries: active live streams + top fireworks shows & replays of this year
     const queries = [
       { q: `New Year ${targetYear} fireworks live Sydney Dubai London Times Square`, liveOnly: true },
       { q: `New Year ${targetYear} fireworks Berlin Paris London Dubai live`, liveOnly: true },
       { q: `New Year ${targetYear} fireworks Tokyo Hong Kong Singapore Taipei Rio live`, liveOnly: true },
-      { q: `New Year ${targetYear} fireworks full show Sydney Dubai London Berlin`, liveOnly: false }
+      { q: `New Year ${targetYear} fireworks full show Sydney Auckland Tokyo Hong Kong Taipei`, liveOnly: false },
+      { q: `New Year ${targetYear} fireworks full show Dubai London Berlin Paris`, liveOnly: false }
     ];
 
     const batches = await Promise.all(
@@ -515,6 +643,11 @@ function createShowsService({ fetchImpl = fetch } = {}) {
       };
     });
 
+    const topStreams = allVideos.slice(0, 12).map((s) => ({
+      ...s,
+      locationLabel: detectStreamLocationLabel(s, '🌍 Weltweit')
+    }));
+
     const payload = {
       targetYear,
       fetchedAt: now.toISOString(),
@@ -522,10 +655,8 @@ function createShowsService({ fetchImpl = fetch } = {}) {
       liveTotal: allVideos.filter((v) => v.isLive).length,
       regions: ['Alle', 'Gerade LIVE', 'Europa', 'Naher Osten', 'Asien & Ozeanien', 'Amerika', 'Weltweit'],
       shows,
-      topStreams: allVideos.slice(0, 12).map((s) => ({
-        ...s,
-        locationLabel: detectStreamLocationLabel(s, '🌍 Weltweit')
-      }))
+      topStreams,
+      autoTv: buildAutoTvState(shows, topStreams, now)
     };
 
     cache = payload;
@@ -539,15 +670,17 @@ function createShowsService({ fetchImpl = fetch } = {}) {
     const inCooldown = cache && nowMs - lastFetchAt < REFRESH_COOLDOWN_MS;
 
     if (isFresh && (!forceRefresh || inCooldown)) {
-      // Update live countdown labels without re-fetching YouTube
+      // Update live countdown labels & Auto-TV midnight window without re-fetching YouTube
       const now = new Date();
+      const updatedShows = cache.shows.map((show) => ({
+        ...show,
+        midnight: computeCityMidnightInfo(show.utcOffsetHours, now)
+      }));
       return {
         ...cache,
         cached: true,
-        shows: cache.shows.map((show) => ({
-          ...show,
-          midnight: computeCityMidnightInfo(show.utcOffsetHours, now)
-        }))
+        shows: updatedShows,
+        autoTv: buildAutoTvState(updatedShows, cache.topStreams, now)
       };
     }
 
@@ -572,5 +705,6 @@ module.exports = {
   detectStreamLocationLabel,
   matchVideoToCityId,
   computeCityMidnightInfo,
+  buildAutoTvState,
   createShowsService
 };

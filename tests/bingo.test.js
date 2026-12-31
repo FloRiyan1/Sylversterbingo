@@ -491,6 +491,11 @@ test('shows service parses view counts, matches global cities, and serves /api/s
     assert.equal(dubai.primaryStream.videoId, 'TESTDUB0002');
     assert.equal(dubai.primaryStream.locationLabel, '🇦🇪 Burj Khalifa, Dubai');
     assert.equal(dubai.topViews, 2100000);
+
+    // Auto-TV state is present with replays pool & nextLiveCity
+    assert.ok(data.autoTv);
+    assert.ok(data.autoTv.mode === 'live_midnight' || data.autoTv.mode === 'replay_random');
+    assert.ok(Array.isArray(data.autoTv.replaysThisYear) && data.autoTv.replaysThisYear.length >= 1);
   } finally {
     handler.closeAllStreams();
     await new Promise((resolve) => server.close(resolve));

@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Silvester-Bingo" />
   <title>Silvester-Bingo ✨</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=15" />
+  <link rel="stylesheet" href="styles.css?v=16" />
 </head>
 <body>
   <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
@@ -174,6 +174,10 @@
               </p>
             </div>
             <div class="shows-header-actions">
+              <button id="btn-start-auto-tv" type="button" class="btn btn-primary btn-sm">
+                <span aria-hidden="true">📺</span>
+                <span>Auto-TV</span>
+              </button>
               <button id="btn-refresh-shows" type="button" class="btn btn-ghost btn-sm">
                 <span aria-hidden="true">🔄</span>
                 <span>Aktualisieren</span>
@@ -207,8 +211,23 @@
           <div id="shows-region-chips" class="shows-chip-bar" role="group" aria-label="Region filtern"></div>
         </div>
 
-        <!-- In-Page Embedded Video Player -->
+        <!-- In-Page Auto-TV & Embedded Video Player -->
         <div id="shows-player-card" class="glass-card shows-player-card hidden">
+          <div class="auto-tv-bar">
+            <div class="auto-tv-status-group">
+              <span id="auto-tv-mode-badge" class="pill pill-gold">📺 Auto-TV</span>
+              <span id="auto-tv-next-live" class="auto-tv-next-live"></span>
+            </div>
+            <div class="auto-tv-controls">
+              <button id="btn-auto-tv-toggle" type="button" class="btn btn-gold btn-xs" aria-pressed="true">
+                📺 Auto-TV: AN
+              </button>
+              <button id="btn-random-replay" type="button" class="btn btn-ghost btn-xs">
+                🎲 Nächstes zufälliges
+              </button>
+            </div>
+          </div>
+
           <div class="shows-player-header">
             <div class="shows-player-meta">
               <h3 id="shows-player-title" class="shows-player-title">Live-Stream</h3>
@@ -478,7 +497,7 @@
     </div>
   </div>
 
-  <script src="fireworks.js?v=15" defer></script>
-  <script src="app.js?v=15" defer></script>
+  <script src="fireworks.js?v=16" defer></script>
+  <script src="app.js?v=16" defer></script>
 </body>
 </html>
